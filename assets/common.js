@@ -146,3 +146,29 @@ export function phaseLabel(st) {
     default: return st.phase;
   }
 }
+
+// ---- 画像（出題中・正解発表後だけサーバーから取得できる） ----
+const imgCache = new Map();
+export async function fillImages(root) {
+  for (const el of root.querySelectorAll('img[data-img]')) {
+    if (el.dataset.loaded) continue;
+    const id = el.dataset.img;
+    let src = imgCache.get(id);
+    if (!src) {
+      try { src = await rpc('get_image', { p_id: id }); } catch { src = null; }
+      if (src) imgCache.set(id, src);
+    }
+    if (src && el.isConnected) { el.src = src; el.style.opacity = '1'; el.dataset.loaded = '1'; }
+  }
+}
+
+// ---- 賞金の等数範囲 ----
+const DEFAULT_TIERS = { p1: { from: 1, to: 1 }, p2: { from: 2, to: 19 }, p3: { from: 20, to: 40 } };
+export function tierList(st) {
+  const t = (st && st.tiers) || DEFAULT_TIERS;
+  const p = (st && st.prizes) || {};
+  return ['p1', 'p2', 'p3'].map((k) => {
+    const r = t[k] || DEFAULT_TIERS[k];
+    return { key: k, from: r.from, to: r.to, label: r.from === r.to ? `${r.from}位` : `${r.from}〜${r.to}位`, amount: p[k] };
+  });
+}

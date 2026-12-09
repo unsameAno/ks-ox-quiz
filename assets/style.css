@@ -113,3 +113,24 @@ button:disabled{cursor:default;opacity:.45}
 .dot{width:8px;height:8px;border-radius:50%;background:#2FA36B;display:inline-block}
 .dot.off{background:var(--red)}
 
+
+/* 画像つきの問題（スマホ） */
+.qcard.qshrink{flex:0 1 auto;min-height:0;padding:16px 18px}
+.qcard.qshrink .ja{font-size:21px}
+.qcard.qshrink .ko{font-size:14px}
+.mimg{flex:1 1 0;min-height:150px;background:#fff;border:none;border-radius:24px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px;position:relative;width:100%}
+.mimg img{max-width:100%;max-height:100%;object-fit:contain;display:block;opacity:0;transition:opacity .3s}
+.oxgrid.compact{height:96px}
+.oxgrid.compact .oxbtn{flex-direction:row;gap:12px;font-size:17px;border-radius:24px}
+.oxgrid.compact .o-mark,.oxgrid.compact .x-mark{width:54px;height:54px;font-size:54px}
+.watchgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;height:176px;flex-shrink:0}
+.watchgrid.compact{height:96px}
+.watchgrid.compact .watchcell{flex-direction:row;gap:10px}
+.watchgrid.compact .o-mark,.watchgrid.compact .x-mark{width:48px;height:48px;font-size:48px}
+.watchgrid.compact .n{font-size:32px}
+
+.zoomhint{position:absolute;right:10px;bottom:10px;background:rgba(27,58,122,.75);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:4px 10px;pointer-events:none}
+.zoomview{position:fixed;inset:0;z-index:900;background:rgba(10,20,40,.92);display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}
+.zoomview img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;user-select:none;-webkit-user-select:none}
+.zoomclose{position:absolute;top:14px;right:14px;width:48px;height:48px;border-radius:50%;border:none;background:rgba(255,255,255,.9);color:var(--navy);font-size:28px;font-weight:800;line-height:1}
+.zoomtip{position:absolute;left:0;right:0;bottom:18px;text-align:center;color:#DCE8FA;font-size:12px;font-weight:700;pointer-events:none}

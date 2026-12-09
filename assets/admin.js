@@ -1,5 +1,5 @@
 // 問題管理ページ（司会者 PIN 必須）
-import { rpc, esc, toast, PIN_KEY } from './common.js';
+import { rpc, esc, toast, PIN_KEY, tierList } from './common.js';
 
 const app = document.getElementById('app');
 let pin = sessionStorage.getItem(PIN_KEY);
@@ -8,15 +8,18 @@ let tab = 'main';
 let selected = new Set();
 let editing = null;      // 編集中の問題 id
 let formAnswer = 'O';
+let formImg = { q: undefined, a: undefined };   // undefined=変更なし / null=削除 / 'data:...'=新しい画像
+const imgData = new Map();                       // 画像id -> データURL（プレビュー用）
 
 export const SAMPLE = `# KS 忘年会 OXクイズ 問題ファイル
-# 1行＝1問：  問題(日本語) | 문제(한국어) | O か X | 解説 | 制限時間(秒)
-# 한국어・解説・制限時間は省略できます（省略時は10秒）
+# 1行＝1問：  問題(日本語) | 문제(한국어) | O か X | 解説(日本語) | 해설(한국어) | 制限時間(秒)
+# 한국어・解説・해설・制限時間は省略できます（省略時は10秒）
+# 画像はメモ帳では入れられません。読み込んだ後、問題管理ページの「編集」から追加してください。
 # 「#」で始まる行はコメント。「#敗者復活」の行より下は敗者復活戦用の問題になります。
 
-富士山は日本で一番高い山である。 | 후지산은 일본에서 가장 높은 산이다. | O | 標高3,776mで日本一です。
-KS情報システムの創業は、20世紀である。 | KS정보시스템의 창업은 20세기이다. | O | [解説を書いてください] | 15
-パンダの尻尾は黒い。 | 판다의 꼬리는 검은색이다. | X | 実は白いです。
+富士山は日本で一番高い山である。 | 후지산은 일본에서 가장 높은 산이다. | O | 標高3,776mで日本一です。 | 해발 3,776m로 일본에서 가장 높아요.
+KS情報システムの創業は、20世紀である。 | KS정보시스템의 창업은 20세기이다. | O | [解説を書いてください] | [해설을 써 주세요] | 15
+パンダの尻尾は黒い。 | 판다의 꼬리는 검은색이다. | X | 実は白いです。 | 사실은 흰색이에요.
 
 #敗者復活
 1年は365日である（うるう年を除く）。 | 1년은 365일이다(윤년 제외). | O
@@ -90,14 +93,13 @@ function render() {
 function listView() {
   const qs = H.questions.filter((q) => q.kind === tab);
   const ed = editing && H.questions.find((q) => q.id === editing);
-  if (ed) formAnswer = ed.answer;
   const rows = qs.map((q, i) => `
     <tr class="${selected.has(q.id) ? 'sel' : ''}">
       <td style="width:6%"><input type="checkbox" data-sel="${q.id}" ${selected.has(q.id) ? 'checked' : ''} aria-label="問題${i + 1}を選択"></td>
       <td style="width:6%;font-weight:800">${i + 1}</td>
       <td style="width:52%"><div style="font-weight:700;white-space:pre-wrap">${esc(q.text_ja)}</div>${q.text_ko ? `<div style="font-size:13px;color:var(--sub);white-space:pre-wrap">${esc(q.text_ko)}</div>` : ''}</td>
       <td style="width:8%;text-align:center"><span class="chipox" style="background:${q.answer === 'O' ? 'var(--red-bg)' : 'var(--x-bg)'};color:${q.answer === 'O' ? 'var(--red-ink)' : 'var(--blue-ink)'}">${q.answer}</span></td>
-      <td style="width:8%;text-align:center;font-weight:700;color:${q.explanation ? '#1F7A4D' : 'var(--sub)'}">${q.explanation ? 'あり' : 'なし'}</td>
+      <td style="width:8%;text-align:center;font-weight:700;font-size:13px;color:${q.explanation || q.explanation_ko ? '#1F7A4D' : 'var(--sub)'}">${q.explanation || q.explanation_ko ? 'あり' : 'なし'}${q.q_image || q.a_image ? `<div style="color:#B7791F">画像${[q.q_image ? '問' : '', q.a_image ? '解' : ''].filter(Boolean).join('・')}</div>` : ''}</td>
       <td style="width:8%;text-align:center;font-weight:700">${q.time_limit}秒</td>
       <td style="width:12%;text-align:right;white-space:nowrap">${q.used ? '<span style="font-size:12px;color:var(--sub);font-weight:700;margin-right:6px">出題済</span>' : ''}<button class="mini" data-edit="${q.id}">編集</button></td>
     </tr>`).join('');
@@ -121,7 +123,7 @@ function listView() {
               <th scope="col" style="width:6%">No.</th>
               <th scope="col" style="width:52%">問題文（日本語 / 한국어）</th>
               <th scope="col" style="width:8%;text-align:center">正解</th>
-              <th scope="col" style="width:8%;text-align:center">解説</th>
+              <th scope="col" style="width:8%;text-align:center">解説・画像</th>
               <th scope="col" style="width:8%;text-align:center">時間</th>
               <th scope="col" style="width:12%"><br></th>
             </tr></thead>
@@ -138,7 +140,11 @@ function listView() {
           <button type="button" class="o ${formAnswer === 'O' ? 'on' : ''}" data-ans="O" role="radio" aria-checked="${formAnswer === 'O'}">O</button>
           <button type="button" class="x ${formAnswer === 'X' ? 'on' : ''}" data-ans="X" role="radio" aria-checked="${formAnswer === 'X'}">X</button>
         </div></div>
-        <label class="lbl">解説（任意）<textarea id="fEx" rows="3">${ed ? esc(ed.explanation) : ''}</textarea></label>
+        <label class="lbl">解説（日本語・任意）<textarea id="fEx" rows="2">${ed ? esc(ed.explanation) : ''}</textarea></label>
+        <label class="lbl">해설（한국어・任意）<textarea id="fExKo" rows="2">${ed ? esc(ed.explanation_ko || '') : ''}</textarea></label>
+        <div style="font-size:12px;color:var(--sub);line-height:1.5">画像は横長（4:3〜16:9）、横1600px以上がおすすめ。自動でフルHDに調整されます。</div>
+        ${imgField('q', '問題の画像（出題中に表示）', ed)}
+        ${imgField('a', '解説の画像（正解発表で表示）', ed)}
         <label class="lbl">制限時間（秒）<input id="fT" type="number" min="3" max="180" value="${ed ? ed.time_limit : 10}"></label>
         <button class="btn btn-navy" type="submit">${ed ? '更新する' : '追加する'}</button>
         ${ed ? '<button class="btn btn-soft" type="button" id="cancelEd">編集をやめる</button>' : ''}
@@ -146,7 +152,70 @@ function listView() {
     </div>`;
 }
 
+function imgField(slot, label, ed) {
+  const curId = ed ? (slot === 'q' ? ed.q_image : ed.a_image) : null;
+  const v = formImg[slot];
+  const src = v === undefined ? (curId ? imgData.get(curId) || '' : '') : (v || '');
+  const has = v === undefined ? !!curId : !!v;
+  return `<div class="lbl">${label}
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:96px;height:64px;border-radius:12px;background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0">
+        ${has ? `<img data-prev="${slot}" ${src ? `src="${src}"` : `data-load="${curId}"`} alt="" style="max-width:100%;max-height:100%;object-fit:contain">` : '<span style="font-size:12px">なし</span>'}
+      </div>
+      <label class="mini" style="cursor:pointer">${has ? '変更' : '選ぶ'}<input type="file" accept="image/*" data-file="${slot}" class="hidden"></label>
+      ${has ? `<button type="button" class="mini" data-rmimg="${slot}">削除</button>` : ''}
+    </div></div>`;
+}
+
+// 画像を JPEG のデータURLにする（長辺 最大1920px＝フルHD。小さい画像はそのまま）
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      const max = 1920;
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let q = 0.9; let out = c.toDataURL('image/jpeg', q);
+      while (out.length > 1400000 && q > 0.5) { q -= 0.08; out = c.toDataURL('image/jpeg', q); }
+      resolve(out);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('画像を読み込めませんでした')); };
+    im.src = url;
+  });
+}
+
+// 現在のフォーム入力を保ったまま再描画
+function keepForm(fn) {
+  const ids = ['fJa', 'fKo', 'fEx', 'fExKo', 'fT'];
+  const vals = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)?.value]));
+  fn();
+  render();
+  ids.forEach((id) => { const el = document.getElementById(id); if (el && vals[id] != null) el.value = vals[id]; });
+}
+
 function bindList() {
+  app.querySelectorAll('[data-file]').forEach((inp) => inp.addEventListener('change', async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    try {
+      const d = await shrinkImage(f);
+      keepForm(() => { formImg[inp.dataset.file] = d; });
+    } catch (err) { toast(err.message); }
+  }));
+  app.querySelectorAll('[data-rmimg]').forEach((b) => b.addEventListener('click', () => keepForm(() => { formImg[b.dataset.rmimg] = null; })));
+  app.querySelectorAll('img[data-load]').forEach(async (im) => {
+    const id = im.dataset.load;
+    try {
+      const d = await rpc('host_get_image', { p_pin: pin, p_id: id });
+      if (d) { imgData.set(id, d); im.src = d; }
+    } catch { /* プレビューなし */ }
+  });
   const qs = H.questions.filter((q) => q.kind === tab);
   app.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => {
     if (c.checked) selected.add(c.dataset.sel); else selected.delete(c.dataset.sel);
@@ -154,14 +223,14 @@ function bindList() {
   }));
   const all = document.getElementById('allSel');
   if (all) all.addEventListener('change', () => { selected = all.checked ? new Set(qs.map((q) => q.id)) : new Set(); render(); });
-  app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = b.dataset.edit; render(); document.getElementById('fJa').focus(); }));
+  app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = b.dataset.edit; formImg = { q: undefined, a: undefined }; formAnswer = (H.questions.find((q) => q.id === editing) || {}).answer || 'O'; render(); document.getElementById('fJa').focus(); }));
   app.querySelectorAll('[data-ans]').forEach((b) => b.addEventListener('click', () => {
     formAnswer = b.dataset.ans;
     app.querySelectorAll('[data-ans]').forEach((x) => { const on = x.dataset.ans === formAnswer; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
   }));
-  document.getElementById('newBtn').addEventListener('click', () => { editing = null; formAnswer = 'O'; render(); document.getElementById('fJa').focus(); });
+  document.getElementById('newBtn').addEventListener('click', () => { editing = null; formAnswer = 'O'; formImg = { q: undefined, a: undefined }; render(); document.getElementById('fJa').focus(); });
   const ce = document.getElementById('cancelEd');
-  if (ce) ce.addEventListener('click', () => { editing = null; render(); });
+  if (ce) ce.addEventListener('click', () => { editing = null; formImg = { q: undefined, a: undefined }; render(); });
   document.getElementById('sampleBtn').addEventListener('click', () => download('OXクイズ_問題サンプル.txt', SAMPLE));
   document.getElementById('delBtn').addEventListener('click', async () => {
     if (!selected.size || !confirm(`選択した${selected.size}問を削除しますか？`)) return;
@@ -172,11 +241,36 @@ function bindList() {
     e.preventDefault();
     const arg = {
       kind: tab, text_ja: document.getElementById('fJa').value.trim(), text_ko: document.getElementById('fKo').value.trim(),
-      answer: formAnswer, explanation: document.getElementById('fEx').value.trim(), time: Number(document.getElementById('fT').value) || 10,
+      answer: formAnswer, explanation: document.getElementById('fEx').value.trim(),
+      explanation_ko: document.getElementById('fExKo').value.trim(), time: Number(document.getElementById('fT').value) || 10,
     };
     if (!arg.text_ja) return toast('問題文を入力してください');
-    if (editing) { arg.id = editing; await act('q_update', arg, '更新しました'); editing = null; }
-    else await act('q_add', arg, '追加しました');
+    const btn = e.submitter || document.querySelector('#qf [type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      let id = editing;
+      if (editing) {
+        arg.id = editing;
+        const r = await rpc('host_action', { p_pin: pin, p_action: 'q_update', p_arg: arg });
+        if (!r.ok) throw new Error(r.error);
+      } else {
+        const r = await rpc('host_action', { p_pin: pin, p_action: 'q_add', p_arg: arg });
+        if (!r.ok) throw new Error(r.error);
+        id = r.id;
+      }
+      for (const slot of ['q', 'a']) {
+        if (formImg[slot] === undefined) continue;
+        const r = await rpc('host_action', { p_pin: pin, p_action: 'q_set_image', p_arg: { id, slot, data: formImg[slot] } });
+        if (!r.ok) throw new Error(r.error === 'image_too_large' ? '画像が大きすぎます' : r.error);
+      }
+      toast(editing ? '更新しました' : '追加しました');
+      editing = null;
+      formImg = { q: undefined, a: undefined };
+      await load();
+    } catch (err) {
+      toast(`保存できませんでした：${err.message || err}`, 5000);
+      await load();
+    }
     render();
   });
   document.getElementById('impBtn').addEventListener('click', () => document.getElementById('impFile').click());
@@ -229,10 +323,15 @@ export function parseTxt(text) {
     let ai = -1;
     for (let j = 1; j < Math.min(f.length, 3); j++) if (norm(f[j])) { ai = j; break; }
     if (!f[0] || ai < 0) { errors.push(i + 1); return; }
-    const t = Number((f[ai + 2] || '').replace(/[^0-9]/g, ''));
+    const rest = f.slice(ai + 1);
+    let t = 10;
+    if (rest.length && /^[0-9０-９]+\s*(秒|초|s)?$/.test(rest[rest.length - 1])) {
+      const n = Number(rest.pop().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[^0-9]/g, ''));
+      if (n >= 3 && n <= 180) t = n;
+    }
     rows.push({
       kind, text_ja: f[0], text_ko: ai === 2 ? f[1] : '', answer: norm(f[ai]),
-      explanation: f[ai + 1] || '', time: t >= 3 && t <= 180 ? t : 10,
+      explanation: rest[0] || '', explanation_ko: rest[1] || '', time: t,
     });
   });
   return { rows, errors };
@@ -270,17 +369,24 @@ async function onImport(e) {
 
 // ---------- 設定 ----------
 function settingsView() {
-  const p = H.state.prizes || {};
+  const tl = tierList(H.state);
+  const row = (t, i) => `
+    <div style="display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end">
+      <div style="font-size:16px;font-weight:800;padding-bottom:12px">${['1等', '2等', '3等'][i]}</div>
+      <div class="lbl">順位の範囲
+        <div style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;color:var(--navy)">
+          <span data-from="${i}" style="min-width:28px;text-align:right">${t.from}</span>位 〜
+          <input id="t${i + 1}" type="number" min="1" max="999" value="${t.to}" style="width:80px">位
+        </div>
+      </div>
+      <label class="lbl">賞金<input id="p${i + 1}" value="${esc(t.amount ?? '')}" placeholder="例：3000"></label>
+    </div>`;
   return `
     <div class="set">
-      <h2>賞金</h2>
-      <div style="font-size:14px;color:var(--sub)">数字だけ入れると「3,000円」のように表示されます。生存者数が各ラインを下回った瞬間に、お祝い演出が出ます。</div>
-      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
-        <label class="lbl">1位<input id="p1" value="${esc(p.p1)}"></label>
-        <label class="lbl">2〜19位<input id="p2" value="${esc(p.p2)}"></label>
-        <label class="lbl">20〜40位<input id="p3" value="${esc(p.p3)}"></label>
-      </div>
-      <button class="btn btn-navy" id="savePrize" style="align-self:flex-start">賞金を保存</button>
+      <h2>賞金と順位の範囲</h2>
+      <div style="font-size:14px;color:var(--sub);line-height:1.6">「〜何位まで」を入れると、次の賞の開始順位が自動で決まります。生存者がその人数以下になった瞬間に「賞金確定」のお祝い演出が出ます。賞金は数字だけ入れると「3,000円」のように表示されます。</div>
+      ${tl.map(row).join('')}
+      <button class="btn btn-navy" id="savePrize" style="align-self:flex-start">賞金と範囲を保存</button>
     </div>
     <div class="set">
       <h2>司会者PINの変更</h2>
@@ -300,9 +406,21 @@ function settingsView() {
     </div>`;
 }
 function bindSettings() {
-  document.getElementById('savePrize').addEventListener('click', () => act('set_prizes', {
-    p1: document.getElementById('p1').value.trim(), p2: document.getElementById('p2').value.trim(), p3: document.getElementById('p3').value.trim(),
-  }, '賞金を保存しました'));
+  const tv = (i) => Number(document.getElementById(`t${i}`).value);
+  const syncFrom = () => {
+    const f2 = app.querySelector('[data-from="1"]'); const f3 = app.querySelector('[data-from="2"]');
+    if (f2) f2.textContent = tv(1) + 1;
+    if (f3) f3.textContent = tv(2) + 1;
+  };
+  ['t1', 't2', 't3'].forEach((id) => document.getElementById(id).addEventListener('input', syncFrom));
+  document.getElementById('savePrize').addEventListener('click', () => {
+    const t1 = tv(1), t2 = tv(2), t3 = tv(3);
+    if (!(t1 >= 1 && t1 < t2 && t2 < t3 && t3 <= 999)) return toast('範囲は 1等 < 2等 < 3等 の順に大きくしてください', 4000);
+    act('set_prizes', {
+      p1: document.getElementById('p1').value.trim(), p2: document.getElementById('p2').value.trim(), p3: document.getElementById('p3').value.trim(),
+      t1, t2, t3,
+    }, '賞金と範囲を保存しました');
+  });
   document.getElementById('savePin').addEventListener('click', async () => {
     const np = document.getElementById('newPin').value.trim();
     if (!/^\d{4}$/.test(np)) return toast('数字4桁で入力してください');

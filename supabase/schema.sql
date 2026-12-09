@@ -48,6 +48,16 @@ create table if not exists public.game (
   updated_at timestamptz not null default now()
 );
 
+-- 画像（問題用・解説用）。データURLで保存。出題中／正解発表後だけ配信する
+create table if not exists public.images (
+  id         uuid primary key default gen_random_uuid(),
+  data       text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.questions add column if not exists explanation_ko text not null default '';
+alter table public.questions add column if not exists q_image uuid;
+alter table public.questions add column if not exists a_image uuid;
+
 create table if not exists public.secrets (
   id           int primary key default 1 check (id = 1),
   pin          text not null,
@@ -61,6 +71,7 @@ alter table public.players   enable row level security;
 alter table public.answers   enable row level security;
 alter table public.game      enable row level security;
 alter table public.secrets   enable row level security;
+alter table public.images    enable row level security;
 
 drop policy if exists game_read on public.game;
 create policy game_read on public.game for select using (true);
@@ -68,6 +79,12 @@ create policy game_read on public.game for select using (true);
 -- ---------- 内部ヘルパー ----------
 create or replace function public._now_ms() returns bigint
 language sql volatile as $$ select (extract(epoch from clock_timestamp()) * 1000)::bigint $$;
+
+-- 賞金の順位範囲（p1: 1位, p2: 2〜19位, p3: 20〜40位）。問題管理の設定で変更できる
+create or replace function public._default_tiers() returns jsonb
+language sql immutable as $$
+  select '{"p1":{"from":1,"to":1},"p2":{"from":2,"to":19},"p3":{"from":20,"to":40}}'::jsonb
+$$;
 
 create or replace function public._initial_state(p_prizes jsonb, p_next_time int) returns jsonb
 language sql immutable as $$
@@ -79,7 +96,8 @@ language sql immutable as $$
     'used','[]'::jsonb, 'history','[]'::jsonb, 'prize_done','[]'::jsonb,
     'last',null, 'rev_start',0,
     'overlay', jsonb_build_object('id',0,'list','[]'::jsonb),
-    'prizes', coalesce(p_prizes, jsonb_build_object('p1','[賞金]','p2','[賞金]','p3','[賞金]'))
+    'prizes', coalesce(p_prizes, jsonb_build_object('p1','[賞金]','p2','[賞金]','p3','[賞金]')),
+    'tiers', public._default_tiers()
   )
 $$;
 
@@ -187,6 +205,25 @@ begin
   return jsonb_build_object('ok',true,'choice',p_choice);
 end $$;
 
+-- 画像の取得：出題中の問題画像、または正解発表後の解説画像だけ返す
+create or replace function public.get_image(p_id uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare st jsonb;
+begin
+  select state into st from game where id = 1;
+  if p_id::text = st->'q'->>'img' or p_id::text = st->>'a_img' then
+    return (select data from images where id = p_id);
+  end if;
+  return null;
+end $$;
+
+create or replace function public.host_get_image(p_pin text, p_id uuid) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _check_pin(p_pin) then return null; end if;
+  return (select data from images where id = p_id);
+end $$;
+
 -- ---------- スクリーン用（表示だけ。だれでも呼べる） ----------
 create or replace function public.screen_poll() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -223,13 +260,17 @@ begin
     'candidates', (select count(*) from players where status = 'candidate'),
     'total', (select count(*) from players),
     'current', case when cur.id is null then null else
-       jsonb_build_object('answer',cur.answer,'explanation',cur.explanation,'time_limit',cur.time_limit) end,
+       jsonb_build_object('answer',cur.answer,'explanation',cur.explanation,'explanation_ko',cur.explanation_ko,'time_limit',cur.time_limit,
+                          'q_image',cur.q_image,'a_image',cur.a_image) end,
     'next', case when nxt.id is null then null else
        jsonb_build_object('id',nxt.id,'kind',nxt.kind,'text_ja',nxt.text_ja,'text_ko',nxt.text_ko,
-                          'answer',nxt.answer,'time_limit',nxt.time_limit) end,
+                          'answer',nxt.answer,'time_limit',nxt.time_limit,'q_image',nxt.q_image,'a_image',nxt.a_image) end,
+    'players', coalesce((select jsonb_agg(jsonb_build_object('name',name,'status',status,'out',out_label) order by joined_at)
+      from players), '[]'::jsonb),
     'questions', coalesce((select jsonb_agg(jsonb_build_object(
         'id',id,'kind',kind,'ord',ord,'text_ja',text_ja,'text_ko',text_ko,'answer',answer,
-        'explanation',explanation,'time_limit',time_limit,'used',(st->'used') ? id::text) order by kind, ord)
+        'explanation',explanation,'explanation_ko',explanation_ko,'time_limit',time_limit,'used',(st->'used') ? id::text,
+        'q_image',q_image,'a_image',a_image) order by kind, ord)
       from questions), '[]'::jsonb));
 end $$;
 
@@ -238,7 +279,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   st jsonb; nowms bigint := _now_ms(); grp text; q questions; t int; sq int;
   v_before int; v_after int; v_correct int; v_o int; v_x int; n int;
-  ov jsonb := '[]'::jsonb; tier record; r jsonb;
+  ov jsonb := '[]'::jsonb; tier record; r jsonb; v_id uuid;
 begin
   if not _check_pin(p_pin) then return jsonb_build_object('ok',false,'error','bad_pin'); end if;
   select state into st from game where id = 1 for update;
@@ -259,9 +300,9 @@ begin
       end if;
       st := st || jsonb_build_object(
         'phase','question', 'seq', sq + 1,
-        'q', jsonb_build_object('id',q.id,'text_ja',q.text_ja,'text_ko',q.text_ko),
+        'q', jsonb_build_object('id',q.id,'text_ja',q.text_ja,'text_ko',q.text_ko,'img',q.q_image), 'a_img', null,
         'deadline', nowms + t * 1000, 'duration', t, 'paused_left', null,
-        'answer', null, 'explanation', null, 'last', null, 'next_time', t,
+        'answer', null, 'explanation', null, 'last', null, 'next_time', t, 'img_big', false,
         'used', (st->'used') || to_jsonb(q.id::text));
       if st->>'mode' = 'revival' then
         st := st || jsonb_build_object('rno', (st->>'rno')::int + 1);
@@ -327,7 +368,13 @@ begin
       end if;
       select count(*) into v_after from players where status = 'alive';
       st := jsonb_set(st, '{history}', (st->'history') || jsonb_build_object('label','第' || (st->>'qno') || '問','n',v_after));
-      for tier in select * from (values ('p3','20〜40位',40,1), ('p2','2〜19位',19,2), ('p1','1位',1,3)) as tv(k,label,mx,o) order by o loop
+      for tier in
+        select k, (v->>'from')::int as fr, (v->>'to')::int as mx,
+               case when (v->>'from')::int = (v->>'to')::int then (v->>'from') || '位'
+                    else (v->>'from') || '〜' || (v->>'to') || '位' end as label
+        from jsonb_each(coalesce(st->'tiers', _default_tiers())) as e(k, v)
+        order by (v->>'to')::int desc
+      loop
         if v_after >= 1 and v_after <= tier.mx and not ((st->'prize_done') ? tier.k) then
           ov := ov || jsonb_build_object('type','prize','key',tier.k,'label',tier.label,'amount',st->'prizes'->>tier.k,'n',v_after);
           st := jsonb_set(st, '{prize_done}', (st->'prize_done') || to_jsonb(tier.k));
@@ -336,9 +383,14 @@ begin
     end if;
 
     st := st || jsonb_build_object(
-      'phase','reveal', 'answer', q.answer, 'explanation', q.explanation, 'paused_left', null,
+      'phase','reveal', 'answer', q.answer, 'explanation', q.explanation, 'explanation_ko', q.explanation_ko, 'a_img', q.a_image, 'img_big', false, 'paused_left', null,
       'deadline', case when st->>'deadline' is null then nowms else least((st->>'deadline')::bigint, nowms) end,
       'last', jsonb_build_object('o',v_o,'x',v_x,'correct',v_correct,'before',v_before,'after',v_after));
+
+  elsif p_action = 'image_big' then
+    -- スクリーンで画像を全画面表示（もう一度押すと元に戻る）
+    st := st || jsonb_build_object('img_big',
+      coalesce((p_arg->>'on')::boolean, not coalesce((st->>'img_big')::boolean, false)));
 
   elsif p_action = 'result' then
     if st->>'mode' = 'main' and st->>'phase' in ('reveal','final') then
@@ -373,34 +425,73 @@ begin
     -- Supabase は WHERE なしの DELETE を拒否するため WHERE を付ける
     delete from answers where player_id is not null;
     delete from players where id is not null;
-    st := _initial_state(st->'prizes', (st->>'next_time')::int);
+    st := _initial_state(st->'prizes', (st->>'next_time')::int)
+          || jsonb_build_object('tiers', coalesce(st->'tiers', _default_tiers()));
 
   elsif p_action = 'q_add' then
-    insert into questions(kind, text_ja, text_ko, answer, explanation, time_limit)
+    insert into questions(kind, text_ja, text_ko, answer, explanation, explanation_ko, time_limit)
     values (coalesce(nullif(p_arg->>'kind',''),'main'), btrim(p_arg->>'text_ja'), coalesce(btrim(p_arg->>'text_ko'),''),
-            upper(p_arg->>'answer'), coalesce(p_arg->>'explanation',''),
-            least(180, greatest(3, coalesce((p_arg->>'time')::int, 10))));
+            upper(p_arg->>'answer'), coalesce(p_arg->>'explanation',''), coalesce(p_arg->>'explanation_ko',''),
+            least(180, greatest(3, coalesce((p_arg->>'time')::int, 10))))
+    returning id into v_id;
 
   elsif p_action = 'q_update' then
     update questions set
       text_ja = btrim(p_arg->>'text_ja'), text_ko = coalesce(btrim(p_arg->>'text_ko'),''),
       answer = upper(p_arg->>'answer'), explanation = coalesce(p_arg->>'explanation',''),
+      explanation_ko = coalesce(p_arg->>'explanation_ko',''),
       time_limit = least(180, greatest(3, coalesce((p_arg->>'time')::int, 10)))
     where id = (p_arg->>'id')::uuid;
 
   elsif p_action = 'q_delete' then
+    delete from images where id in (
+      select q_image from questions where q_image is not null and id::text in (select jsonb_array_elements_text(p_arg->'ids'))
+      union select a_image from questions where a_image is not null and id::text in (select jsonb_array_elements_text(p_arg->'ids')));
     delete from questions where id::text in (select jsonb_array_elements_text(p_arg->'ids'));
 
   elsif p_action = 'q_import' then
-    if coalesce((p_arg->>'replace')::boolean, false) then delete from questions where id is not null; end if;
+    if coalesce((p_arg->>'replace')::boolean, false) then
+      delete from questions where id is not null;
+      delete from images where id is not null;
+    end if;
     for r in select value from jsonb_array_elements(p_arg->'rows') loop
-      insert into questions(kind, text_ja, text_ko, answer, explanation, time_limit)
+      insert into questions(kind, text_ja, text_ko, answer, explanation, explanation_ko, time_limit)
       values (coalesce(nullif(r->>'kind',''),'main'), btrim(r->>'text_ja'), coalesce(btrim(r->>'text_ko'),''),
-              upper(r->>'answer'), coalesce(r->>'explanation',''),
+              upper(r->>'answer'), coalesce(r->>'explanation',''), coalesce(r->>'explanation_ko',''),
               least(180, greatest(3, coalesce((r->>'time')::int, 10))));
     end loop;
 
+  elsif p_action = 'q_set_image' then
+    -- p_arg: {id, slot: 'q'|'a', data: 'data:image/...' または null（削除）}
+    if p_arg->>'slot' not in ('q','a') then return jsonb_build_object('ok',false,'error','slot'); end if;
+    select * into q from questions where id = (p_arg->>'id')::uuid;
+    if q.id is null then return jsonb_build_object('ok',false,'error','no_question'); end if;
+    if p_arg->>'data' is not null and (left(p_arg->>'data', 11) <> 'data:image/' or length(p_arg->>'data') > 3000000) then
+      return jsonb_build_object('ok',false,'error','image_too_large');
+    end if;
+    delete from images where id = case when p_arg->>'slot' = 'q' then q.q_image else q.a_image end;
+    r := null;
+    if p_arg->>'data' is not null then
+      insert into images(data) values (p_arg->>'data') returning to_jsonb(id) into r;
+    end if;
+    if p_arg->>'slot' = 'q' then
+      update questions set q_image = (r #>> '{}')::uuid where id = q.id;
+    else
+      update questions set a_image = (r #>> '{}')::uuid where id = q.id;
+    end if;
+
   elsif p_action = 'set_prizes' then
+    -- 順位範囲：t1 < t2 < t3（1位〜t1位 / t1+1〜t2位 / t2+1〜t3位）
+    if p_arg ? 't1' then
+      if not ((p_arg->>'t1')::int >= 1 and (p_arg->>'t1')::int < (p_arg->>'t2')::int
+              and (p_arg->>'t2')::int < (p_arg->>'t3')::int and (p_arg->>'t3')::int <= 999) then
+        return jsonb_build_object('ok',false,'error','tier_range');
+      end if;
+      st := st || jsonb_build_object('tiers', jsonb_build_object(
+        'p1', jsonb_build_object('from',1,'to',(p_arg->>'t1')::int),
+        'p2', jsonb_build_object('from',(p_arg->>'t1')::int + 1,'to',(p_arg->>'t2')::int),
+        'p3', jsonb_build_object('from',(p_arg->>'t2')::int + 1,'to',(p_arg->>'t3')::int)));
+    end if;
     st := st || jsonb_build_object('prizes', jsonb_build_object(
       'p1', coalesce(p_arg->>'p1',''), 'p2', coalesce(p_arg->>'p2',''), 'p3', coalesce(p_arg->>'p3','')));
 
@@ -416,7 +507,7 @@ begin
     st := st || jsonb_build_object('overlay', jsonb_build_object('id', coalesce((st->'overlay'->>'id')::int,0) + 1, 'list', ov));
   end if;
   update game set state = st, updated_at = now() where id = 1;
-  return jsonb_build_object('ok', true, 'state', st);
+  return jsonb_build_object('ok', true, 'state', st, 'id', v_id);
 end $$;
 
 -- ---------- 初期データ ----------
@@ -431,7 +522,7 @@ grant select on public.game to anon, authenticated;
 grant usage on schema public to anon, authenticated;
 grant execute on function public.server_now(), public.join_game(text), public.poll(uuid, uuid),
   public.submit_answer(uuid, uuid, text), public.screen_poll(), public.host_get(text),
-  public.host_action(text, text, jsonb) to anon, authenticated;
+  public.host_action(text, text, jsonb), public.get_image(uuid), public.host_get_image(text, uuid) to anon, authenticated;
 
 -- ---------- Realtime（game の変更を即時配信） ----------
 do $$
