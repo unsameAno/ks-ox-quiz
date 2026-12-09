@@ -193,7 +193,7 @@ async function act(action, arg, okMsg) {
     return true;
   } catch (e) {
     console.error(e);
-    toast('保存できませんでした（通信エラー）');
+    toast(`保存できませんでした：${e.message || '通信エラー'}`, 5000);
     return false;
   }
 }
@@ -315,8 +315,7 @@ function bindSettings() {
     render();
   });
   document.getElementById('resetBtn').addEventListener('click', async () => {
-    const w = prompt('参加者と回答をすべて削除します。\n実行するには「リセット」と入力してください');
-    if (w !== 'リセット') return;
+    if (!confirm('本当にリセットしますか？\n\n参加者・回答・記録をすべて消して、最初の受付（QR）画面に戻します。\n（問題・賞金・PINは残ります）')) return;
     await act('reset', {}, 'リセットしました');
   });
   document.getElementById('sampleBtn2').addEventListener('click', () => download('OXクイズ_問題サンプル.txt', SAMPLE));

@@ -370,8 +370,9 @@ begin
     if st->>'phase' <> 'question' then st := st || jsonb_build_object('phase','lobby'); end if;
 
   elsif p_action = 'reset' then
-    delete from answers;
-    delete from players;
+    -- Supabase は WHERE なしの DELETE を拒否するため WHERE を付ける
+    delete from answers where player_id is not null;
+    delete from players where id is not null;
     st := _initial_state(st->'prizes', (st->>'next_time')::int);
 
   elsif p_action = 'q_add' then
@@ -391,7 +392,7 @@ begin
     delete from questions where id::text in (select jsonb_array_elements_text(p_arg->'ids'));
 
   elsif p_action = 'q_import' then
-    if coalesce((p_arg->>'replace')::boolean, false) then delete from questions; end if;
+    if coalesce((p_arg->>'replace')::boolean, false) then delete from questions where id is not null; end if;
     for r in select value from jsonb_array_elements(p_arg->'rows') loop
       insert into questions(kind, text_ja, text_ko, answer, explanation, time_limit)
       values (coalesce(nullif(r->>'kind',''),'main'), btrim(r->>'text_ja'), coalesce(btrim(r->>'text_ko'),''),

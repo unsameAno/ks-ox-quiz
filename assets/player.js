@@ -474,11 +474,8 @@ function startRemote(h) {
   inp.addEventListener('input', () => { timeTouched = true; });
   inp.addEventListener('change', () => { inp.value = clamp(inp.value); timeTouched = true; pushTime(); });
   document.getElementById('rmReset').onclick = async () => {
-    const w = prompt('参加者・回答・記録をすべて消して、最初の受付（QR）画面に戻します。\n問題・賞金・PINは残ります。\n\n実行するには「リセット」と入力してください');
-    if (w == null) return;
-    if (w.trim() !== 'リセット') { toast('「リセット」と入力しなかったので中止しました'); return; }
-    await act('reset');
-    toast('リセットしました。参加者はもう一度QRから参加します');
+    if (!confirm('本当にリセットしますか？\n\n参加者・回答・記録をすべて消して、最初の受付（QR）画面に戻します。\n（問題・賞金・PINは残ります）')) return;
+    if (await act('reset')) toast('リセットしました。参加者はもう一度QRから参加します');
   };
   document.getElementById('rmLogout').onclick = () => {
     if (!confirm('司会者モードを終了しますか？')) return;
@@ -607,10 +604,12 @@ const ERR = {
 async function act(action, arg = {}, silent = false) {
   if (busyAct && !silent) return;
   if (!silent) { busyAct = true; rmKey = ''; renderActions(); }
+  let ok = false;
   try {
     const r = await rpc('host_action', { p_pin: pin, p_action: action, p_arg: arg });
     if (!r.ok) toast(ERR[r.error] || `エラー：${r.error}`);
     if (action === 'start_question' && r.ok) timeTouched = false;
+    ok = !!r.ok;
   } catch (e) {
     console.error(e);
     toast('通信エラー。もう一度押してください');
@@ -618,6 +617,7 @@ async function act(action, arg = {}, silent = false) {
     if (!silent) { busyAct = false; rmKey = ''; }
     refreshHost().catch(() => {});
   }
+  return ok;
 }
 
 function updateRemoteDyn() {
