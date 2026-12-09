@@ -7,6 +7,8 @@ import {
 const stage = document.getElementById('stage');
 const LOGO = (h = 48) => `<img src="assets/logo.png" alt="KS情報システム株式会社" style="height:${h}px;display:block">`;
 const JOIN_URL = new URL('./', location.href).href;
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) document.getElementById('hint').style.display = 'none';
 
 let D = null;
 let st = null;
@@ -67,8 +69,9 @@ function render() {
     key = k;
     stage.classList.toggle('gold', st.mode === 'revival' && st.phase !== 'final');
     const fn = { lobby, question, reveal, result, revival_intro: revivalIntro, final }[st.phase] || lobby;
-    stage.innerHTML = deco() + fn();
-    if (st.phase === 'lobby') drawQR();
+    stage.innerHTML = deco() + fn() + (st.phase === 'lobby' ? '' : cornerQR());
+    drawQR('qr', 230);
+    drawQR('qrc', 70);
   }
   updateDyn();
 }
@@ -102,15 +105,21 @@ function lobby() {
       <div data-d="recent" style="display:flex;gap:10px;overflow:hidden"></div>
     </div>`;
 }
-function drawQR() {
-  const box = document.getElementById('qr');
+function cornerQR() {
+  return `<div style="position:absolute;right:16px;bottom:10px;background:#fff;border-radius:14px;padding:6px 6px 6px 12px;display:flex;align-items:center;gap:8px;box-shadow:0 4px 16px rgba(27,58,122,.10);z-index:5">
+    <div style="font-size:12px;font-weight:800;line-height:1.4;text-align:right;color:var(--sub)">参加は<br>こちら</div>
+    <div id="qrc" style="width:70px;height:70px" role="img" aria-label="参加用QRコード"></div>
+  </div>`;
+}
+function drawQR(id, size) {
+  const box = document.getElementById(id);
   if (!box || !window.qrcode) return;
   const qr = window.qrcode(0, 'M');
   qr.addData(JOIN_URL);
   qr.make();
   box.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true }).replace(/fill="(black|#000000)"/g, 'fill="#1B3A7A"');
   const svg = box.querySelector('svg');
-  if (svg) { svg.setAttribute('width', '230'); svg.setAttribute('height', '230'); }
+  if (svg) { svg.setAttribute('width', String(size)); svg.setAttribute('height', String(size)); }
 }
 
 // ---------- 出題中 ----------
@@ -198,14 +207,14 @@ function result() {
   }).join('');
   const labels = hist.map((h) => `<div style="flex:1;text-align:center;font-size:15px;font-weight:700;color:var(--sub)">${esc(h.label)}</div>`).join('');
   return `${topBar('<span class="pill pill-navy">ラウンド結果</span>')}
-    <div class="s-card" style="left:48px;top:104px;width:380px;height:540px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
+    <div class="s-card" style="left:48px;top:104px;width:380px;height:510px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
       <div style="font-size:22px;font-weight:800;color:var(--sub)">${st.qno ? `第${st.qno}問 終了時点` : ''}</div>
       <div style="font-size:26px;font-weight:800">生存者</div>
       <div style="font-size:150px;font-weight:800;line-height:1;color:var(--blue)" data-d="alive">0</div>
       <div style="font-size:22px;font-weight:700;color:var(--sub)">/ 参加 <span data-d="total">0</span>名</div>
       ${tier ? `<div style="margin-top:18px;background:#FFF4DC;color:var(--gold-ink);border-radius:20px;padding:12px 20px;font-size:17px;font-weight:800">${tier}</div>` : ''}
     </div>
-    <div class="s-card" style="left:456px;right:48px;top:104px;height:540px;padding:36px 44px;display:flex;flex-direction:column;gap:20px">
+    <div class="s-card" style="left:456px;right:48px;top:104px;height:510px;padding:36px 44px;display:flex;flex-direction:column;gap:20px">
       <div style="display:flex;align-items:baseline;justify-content:space-between">
         <div style="font-size:24px;font-weight:800">ラウンド別 生存者数</div>
         <div style="font-size:15px;font-weight:700;color:var(--sub)">脱落者は観戦中</div>
@@ -291,6 +300,7 @@ async function hostKey(action) {
   } catch { toast('通信エラー'); }
 }
 window.addEventListener('keydown', (e) => {
+  if (EMBED) return;
   if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   if (e.key === 'f' || e.key === 'F') {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});

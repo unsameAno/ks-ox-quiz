@@ -112,3 +112,4 @@ button:disabled{cursor:default;opacity:.45}
 .rm-big{width:100%;font-size:21px;height:76px}
 .dot{width:8px;height:8px;border-radius:50%;background:#2FA36B;display:inline-block}
 .dot.off{background:var(--red)}
+

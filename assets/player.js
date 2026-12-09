@@ -453,7 +453,10 @@ function startRemote(h) {
       <button class="rb" type="button" aria-label="5秒増やす" data-t="5">＋</button>
     </div>
     <div id="rmActions" style="display:flex;flex-direction:column;gap:10px"></div>
-    <button type="button" id="rmLogout" class="btn btn-soft" style="margin-top:auto;font-size:13px;padding:10px">司会者モードを終了</button>`;
+    <div style="margin-top:auto;display:flex;gap:10px">
+      <button type="button" id="rmReset" class="btn btn-soft" style="flex:1;font-size:13px;padding:10px;color:var(--red-ink)">最初からやり直す</button>
+      <button type="button" id="rmLogout" class="btn btn-soft" style="flex:1;font-size:13px;padding:10px">司会者モードを終了</button>
+    </div>`;
 
   const inp = document.getElementById('rmSec');
   const clamp = (v) => Math.max(3, Math.min(180, Math.round(Number(v) || 10)));
@@ -470,6 +473,13 @@ function startRemote(h) {
   }));
   inp.addEventListener('input', () => { timeTouched = true; });
   inp.addEventListener('change', () => { inp.value = clamp(inp.value); timeTouched = true; pushTime(); });
+  document.getElementById('rmReset').onclick = async () => {
+    const w = prompt('参加者・回答・記録をすべて消して、最初の受付（QR）画面に戻します。\n問題・賞金・PINは残ります。\n\n実行するには「リセット」と入力してください');
+    if (w == null) return;
+    if (w.trim() !== 'リセット') { toast('「リセット」と入力しなかったので中止しました'); return; }
+    await act('reset');
+    toast('リセットしました。参加者はもう一度QRから参加します');
+  };
   document.getElementById('rmLogout').onclick = () => {
     if (!confirm('司会者モードを終了しますか？')) return;
     sessionStorage.removeItem(PIN_KEY);
