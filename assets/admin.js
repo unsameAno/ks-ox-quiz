@@ -1,5 +1,5 @@
 // 問題管理ページ（司会者 PIN 必須）
-import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210c';
+import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210d';
 
 const app = document.getElementById('app');
 let pin = sessionStorage.getItem(PIN_KEY);
@@ -102,9 +102,9 @@ function listView() {
   const qs = H.questions.filter((q) => q.kind === tab);
   const ed = editing && H.questions.find((q) => q.id === editing);
   const rows = qs.map((q, i) => `
-    <tr class="${selected.has(q.id) ? 'sel' : ''}">
+    <tr class="${selected.has(q.id) ? 'sel' : ''}" data-row="${q.id}">
       <td style="width:6%"><input type="checkbox" data-sel="${q.id}" ${selected.has(q.id) ? 'checked' : ''} aria-label="問題${i + 1}を選択"></td>
-      <td style="width:6%;font-weight:800">${i + 1}</td>
+      <td style="width:6%;font-weight:800;white-space:nowrap"><span class="grip" data-grip="${q.id}" title="ドラッグで並べ替え" aria-label="問題${i + 1}をドラッグで並べ替え" role="button" tabindex="0">⋮⋮</span>${i + 1}</td>
       <td style="width:52%"><div style="font-weight:700;white-space:pre-wrap">${esc(q.text_ja)}</div>${q.text_ko ? `<div style="font-size:13px;color:var(--sub);white-space:pre-wrap">${esc(q.text_ko)}</div>` : ''}</td>
       <td style="width:8%;text-align:center"><span class="chipox" style="background:${q.answer === 'O' ? 'var(--red-bg)' : 'var(--x-bg)'};color:${q.answer === 'O' ? 'var(--red-ink)' : 'var(--blue-ink)'}">${q.answer}</span></td>
       <td style="width:8%;text-align:center;font-weight:700;font-size:13px;color:${q.explanation || q.explanation_ko ? '#1F7A4D' : 'var(--sub)'}">${q.explanation || q.explanation_ko ? 'あり' : 'なし'}${q.q_image || q.a_image ? `<div style="color:#B7791F">画像${[q.q_image ? '問' : '', q.a_image ? '解' : ''].filter(Boolean).join('・')}</div>` : ''}</td>
@@ -208,6 +208,15 @@ function keepForm(fn) {
   ids.forEach((id) => { const el = document.getElementById(id); if (el && vals[id] != null) el.value = vals[id]; });
 }
 
+// 入力中のフォームを消さずに保存処理をする
+async function keepFormAsync(fn) {
+  const ids = ['fJa', 'fKo', 'fEx', 'fExKo', 'fT'];
+  const vals = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)?.value]));
+  const r = await fn();
+  ids.forEach((id) => { const el = document.getElementById(id); if (el && vals[id] != null) el.value = vals[id]; });
+  return r;
+}
+
 function bindList() {
   app.querySelectorAll('[data-file]').forEach((inp) => inp.addEventListener('change', async () => {
     const f = inp.files[0];
@@ -284,6 +293,57 @@ function bindList() {
   });
   document.getElementById('impBtn').addEventListener('click', () => document.getElementById('impFile').click());
   document.getElementById('impFile').addEventListener('change', onImport);
+  bindDrag();
+}
+
+// ---------- ドラッグで並べ替え（マウス・タッチ両対応。⋮⋮ をつかんで動かす） ----------
+function bindDrag() {
+  const tbody = app.querySelector('table.t tbody');
+  if (!tbody) return;
+  const ids = () => [...tbody.querySelectorAll('tr[data-row]')].map((r) => r.dataset.row);
+  tbody.querySelectorAll('[data-grip]').forEach((g) => {
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const row = g.closest('tr');
+      const before = ids().join(',');
+      row.classList.add('dragging');
+      // 行を動かすとポインターキャプチャが外れるので window で受ける
+      const move = (ev) => {
+        const rows = [...tbody.querySelectorAll('tr[data-row]')].filter((r) => r !== row);
+        let target = null;
+        for (const r of rows) {
+          const b = r.getBoundingClientRect();
+          if (ev.clientY < b.top + b.height / 2) { target = r; break; }
+        }
+        if (target) { if (row.nextElementSibling !== target) tbody.insertBefore(row, target); }
+        else if (tbody.lastElementChild !== row) tbody.appendChild(row);
+        // 端に来たら自動スクロール
+        if (ev.clientY < 60) window.scrollBy(0, -12);
+        else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+      };
+      const up = async () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        row.classList.remove('dragging');
+        const after = ids();
+        if (after.join(',') !== before) await keepFormAsync(() => act('q_reorder', { ids: after }, '並び順を保存しました'));
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
+    // キーボード：↑↓で1つずつ移動
+    g.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const list = ids(); const i = list.indexOf(g.dataset.grip); const j = e.key === 'ArrowUp' ? i - 1 : i + 1;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      keepFormAsync(() => act('q_reorder', { ids: list })).then(() => { const n = app.querySelector(`[data-grip="${g.dataset.grip}"]`); if (n) n.focus(); });
+    });
+  });
 }
 
 async function act(action, arg, okMsg) {

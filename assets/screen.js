@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, loop, onGameChange, esc, oMark, xMark, mark,
   playOverlays, PIN_KEY, toast, fillImages, tierList,
-} from './common.js?v=20261210c';
+} from './common.js?v=20261210d';
 
 const stage = document.getElementById('stage');
 const LOGO = (h = 48) => `<img src="assets/logo.png" alt="KS情報システム株式会社" style="height:${h}px;display:block">`;

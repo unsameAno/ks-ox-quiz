@@ -477,6 +477,16 @@ begin
       union select a_image from questions where a_image is not null and id::text in (select jsonb_array_elements_text(p_arg->'ids')));
     delete from questions where id::text in (select jsonb_array_elements_text(p_arg->'ids'));
 
+  elsif p_action = 'q_reorder' then
+    -- p_arg: {ids: [...]}  渡された順に並べ替える（その問題たちの ord を付け直す）
+    with cur as (
+      select array_agg(q2.ord order by q2.ord) as ords from questions q2
+       where q2.id::text in (select jsonb_array_elements_text(p_arg->'ids'))),
+    want as (
+      select v.value as wid, v.ordinality as i from jsonb_array_elements_text(p_arg->'ids') with ordinality v)
+    update questions qq set ord = cur.ords[want.i]
+      from want, cur where qq.id::text = want.wid;
+
   elsif p_action = 'q_import' then
     if coalesce((p_arg->>'replace')::boolean, false) then
       delete from questions where id is not null;

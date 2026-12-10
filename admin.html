@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>KS 忘年会 OXクイズ｜問題管理</title>
 <link rel="icon" href="assets/logo.png">
-<link rel="stylesheet" href="assets/style.css?v=20261210c">
+<link rel="stylesheet" href="assets/style.css?v=20261210d">
 <style>
   body{min-height:100vh}
   #app{max-width:1280px;margin:0 auto;padding:24px 32px 48px;display:flex;flex-direction:column;gap:18px}
@@ -27,6 +27,11 @@
   table.t th{font-size:13px;color:var(--sub)}
   table.t tbody tr:last-child td{border-bottom:none}
   table.t tr.sel td{background:#F5F9FF}
+  .grip{display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;margin-right:4px;border-radius:8px;color:#9AA8C2;font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;vertical-align:middle}
+  .grip:hover,.grip:focus-visible{background:var(--bg);color:var(--navy);outline:none}
+  table.t tr.dragging td{background:#FFF4DC}
+  table.t tr.dragging{box-shadow:0 8px 24px rgba(27,58,122,.18)}
+  table.t tr.dragging .grip{cursor:grabbing;color:var(--navy)}
   .chipox{display:inline-block;font-weight:800;border-radius:999px;padding:4px 14px}
   .lbl{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--sub)}
   .lbl input,.lbl textarea{font-size:15px;border:2px solid var(--line);border-radius:14px;padding:9px 12px;color:var(--navy);outline:none;resize:vertical}
@@ -60,14 +65,16 @@
     table.t tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 0;border-bottom:2px solid var(--bg)}
     table.t tbody tr:last-child{border-bottom:none}
     table.t tbody td{border:none!important;padding:0!important;width:auto!important;text-align:left!important}
-    table.t tbody td:nth-child(3){flex:1 1 calc(100% - 70px);min-width:0}
-    table.t tbody td:nth-child(4){margin-left:58px}
+    table.t tbody td:nth-child(3){flex:1 1 calc(100% - 110px);min-width:0}
+    table.t tbody td:nth-child(4){margin-left:92px}
     table.t tbody td:nth-child(5) div{display:inline;margin-left:6px}
     table.t tbody td:nth-child(7){margin-left:auto}
     table.t tbody td[colspan]{flex-basis:100%;text-align:center!important;padding:24px 0!important}
     .layout{gap:14px}
     .side{position:static;max-width:none;flex-basis:100%;padding:18px;border-radius:22px}
     .set{padding:20px 16px;border-radius:22px}
+    table.t tbody tr.dragging{background:#FFF4DC;border-radius:14px}
+    table.t tbody tr.dragging td{background:transparent}
     .tierrow{grid-template-columns:1fr;gap:6px;padding:12px 0;border-top:2px solid var(--bg)}
     .tiername{padding-bottom:0}
   }
@@ -75,6 +82,6 @@
 </head>
 <body>
 <main id="app"></main>
-<script type="module" src="assets/admin.js?v=20261210c"></script>
+<script type="module" src="assets/admin.js?v=20261210d"></script>
 </body>
 </html>
