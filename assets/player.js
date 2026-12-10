@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, X_SVG, loop, onGameChange, esc, oMark, xMark, mark, GEAR_SVG,
   toast, overlay, playOverlays, phaseLabel, HOST_NAMES, PIN_KEY, PLAYER_KEY, fillImages,
-} from './common.js';
+} from './common.js?v=20261210b';
 
 const app = document.getElementById('app');
 const LOGO = '<img class="logo" src="assets/logo.png" alt="KS情報システム株式会社">';
@@ -252,11 +252,11 @@ function eligible() {
 }
 
 function headRow(badge) {
-  return `<div class="row">
-    <span class="pill pill-white" style="max-width:40%;overflow:hidden;text-overflow:ellipsis">${esc(P.me.name)}</span>
+  return `<div class="row headrow">
+    <span class="pill pill-white namepill">${esc(P.me.name)}</span>
     ${badge}
     <span class="grow"></span>
-    <span style="font-size:14px;font-weight:700;color:var(--sub)" data-d="alivetxt"></span>
+    <span class="alivetxt" data-d="alivetxt"></span>
   </div>`;
 }
 const mImg = (id) => `<button type="button" class="mimg" data-zoom aria-label="画像を拡大"><img data-img="${esc(id)}" alt=""><span class="zoomhint">タップで拡大</span></button>`;
@@ -333,6 +333,7 @@ function qCard(extra = '') {
   const q = st.q || {};
   return `<div class="qcard ${q.img ? 'qshrink' : 'grow'}" ${extra}>
     ${st.mode === 'revival' ? '<div style="font-size:13px;font-weight:800;color:#B7791F">正解し続けて、終了まで残れば復活！</div>' : ''}
+    ${st.mode === 'practice' ? '<div style="font-size:13px;font-weight:800;color:#1F7A4D">練習問題なので脱落はありません。気軽にどうぞ！</div>' : ''}
     <div class="ja">${esc(q.text_ja)}</div>
     ${q.text_ko ? `<div class="ko">${esc(q.text_ko)}</div>` : ''}
   </div>`;
@@ -355,11 +356,11 @@ function render() {
   const rev = st.mode === 'revival';
 
   if (st.phase === 'question' && eligible()) {
-    setTheme(rev ? 'theme-gold' : '');
-    const badge = rev ? `<span class="pill pill-gold">敗者復活戦 第${st.rno}問</span>` : `<span class="pill pill-navy">第${st.qno}問</span>`;
+    setTheme((rev ? 'theme-gold ' : '') + 'fit');
+    const badge = st.mode === 'practice' ? `<span class="pill" style="background:#2FA36B;color:#fff">練習 第${st.pno}問</span>` : rev ? `<span class="pill pill-gold">敗者復活戦 第${st.rno}問</span>` : `<span class="pill pill-navy">第${st.qno}問</span>`;
     const lab = (c) => {
-      if (st.q && st.q.img) return closed ? (st.deadline == null && rem > 0 ? '停止中' : (myChoice === c ? '回答済み' : '締切')) : (myChoice === c ? '選択中' : c);
-      return closed ? (st.deadline == null && rem > 0 ? '一時停止中' : (myChoice === c ? `${c} で回答済み` : '締め切り')) : (myChoice === c ? `${c} を選択中` : `${c} にする`);
+      if (st.q && st.q.img) return closed ? (st.deadline == null && rem > 0 ? (st.wait_start ? '待機中' : '停止中') : (myChoice === c ? '回答済み' : '締切')) : (myChoice === c ? '選択中' : c);
+      return closed ? (st.deadline == null && rem > 0 ? (st.wait_start ? 'スタート待ち' : '一時停止中') : (myChoice === c ? `${c} で回答済み` : '締め切り')) : (myChoice === c ? `${c} を選択中` : `${c} にする`);
     };
     const qi = st.q && st.q.img;
     app.innerHTML = `${headRow(badge)}${timerRow()}${qCard()}${qi ? mImg(qi) : ''}
@@ -369,7 +370,7 @@ function render() {
       </div>${countsBlock()}`;
     app.querySelectorAll('.oxbtn').forEach((b) => b.addEventListener('click', () => choose(b.dataset.c)));
   } else if (st.phase === 'question') {
-    setTheme('theme-watch');
+    setTheme('theme-watch fit');
     const restingAlive = rev && me.status === 'alive';
     const badge = `<span class="pill pill-dark">${restingAlive ? '休憩中' : '観戦中'}</span><span class="pill pill-white">${rev ? `復活戦 第${st.rno}問` : `第${st.qno}問`}</span>`;
     const qi = st.q && st.q.img;
@@ -385,10 +386,11 @@ function render() {
     const correct = inGame && myChoice === st.answer;
     let msg = '';
     if (inGame) msg = rev ? (correct ? '正解！復活候補に残りました' : '') : (correct ? '正解！生き残り！' : '');
+    if (st.mode === 'practice') msg = correct ? '正解！' : myChoice ? '残念…（練習なのでセーフ！）' : '時間切れ…（練習なのでセーフ！）';
     if (!inGame && me.status === 'out' && !rev) msg = '観戦中';
     const img = st.a_img || (st.q && st.q.img);
     const exBlock = (cls) => `<div class="qcard ${cls}" style="justify-content:flex-start;gap:6px"><div style="display:flex"><span class="pill pill-gold" style="font-size:12px;padding:3px 12px">解説</span></div>${st.explanation ? `<div style="font-size:16px;font-weight:700;line-height:1.55;white-space:pre-wrap">${esc(st.explanation)}</div>` : ''}${st.explanation_ko ? `<div style="font-size:14px;color:var(--sub);line-height:1.55;white-space:pre-wrap">${esc(st.explanation_ko)}</div>` : ''}</div>`;
-    const head = headRow(`<span class="pill ${rev ? 'pill-gold' : 'pill-navy'}">${rev ? `復活戦 第${st.rno}問` : `第${st.qno}問`}</span>`);
+    const head = headRow(st.mode === 'practice' ? `<span class="pill" style="background:#2FA36B;color:#fff">練習 第${st.pno}問</span>` : `<span class="pill ${rev ? 'pill-gold' : 'pill-navy'}">${rev ? `復活戦 第${st.rno}問` : `第${st.qno}問`}</span>`);
     if (img) {
       app.innerHTML = `${head}
         <div class="card" style="padding:14px 18px;display:flex;align-items:center;gap:14px;border-radius:24px;flex-shrink:0">
@@ -459,6 +461,7 @@ function render() {
 
 function statusNote() {
   const me = P.me;
+  if (st.mode === 'practice') return '<div class="note" style="color:#1F7A4D"><div>練習中！本番はこのあと始まります</div></div>';
   if (st.mode === 'revival') {
     if (me.status === 'candidate') return `<div class="note"><div>復活候補 <b data-d="cand" style="color:#B7791F">0</b>名 ・ 最後まで残れば復活！</div></div>`;
     if (me.status === 'alive') return '<div class="note">敗者復活戦の間は休憩です</div>';
@@ -481,7 +484,7 @@ function updateDyn() {
   if (st.phase === 'question') {
     const dur = (st.duration || 10) * 1000;
     const paused = st.deadline == null;
-    setText('tsec', paused ? '停止中' : `${secs(rem)}秒`);
+    setText('tsec', paused ? (st.wait_start ? '待機中' : '停止中') : `${secs(rem)}秒`);
     const f = app.querySelector('[data-d="tfill"]');
     if (f) f.style.width = `${Math.max(0, Math.min(100, (rem / dur) * 100))}%`;
     // 時間切れになった瞬間にボタンを締める
@@ -494,7 +497,7 @@ function updateDyn() {
   const bo = app.querySelector('[data-d="bo"]'); const bx = app.querySelector('[data-d="bx"]');
   if (bo && bx) { bo.style.flex = String(c.o || (c.x ? 0 : 1)); bx.style.flex = String(c.x || (c.o ? 0 : 1)); }
   setText('alive', P.alive); setText('total', P.total); setText('cand', P.candidates);
-  setText('alivetxt', st.mode === 'revival' ? `復活候補 ${P.candidates}名` : `生存 ${P.alive}名`);
+  setText('alivetxt', st.mode === 'practice' ? `参加 ${P.total}名` : st.mode === 'revival' ? `復活候補 ${P.candidates}名` : `生存 ${P.alive}名`);
 }
 
 async function choose(c) {
@@ -534,7 +537,7 @@ function startRemote(h) {
   app.innerHTML = `
     <div class="row">
       <span class="pill pill-navy">司会者リモコン</span>
-      <span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#1F7A4D" id="conn"><span class="dot"></span>接続中</span>
+      <span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#1F7A4D" id="conn"><span class="dot"></span><span class="t">接続中</span></span>
       <span class="grow"></span>
       <a href="screen.html" target="_blank" class="pill pill-white" style="text-decoration:none;color:var(--navy);font-size:12px">スクリーン</a>
       <a href="admin.html" aria-label="問題管理を開く" style="width:44px;height:44px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;color:var(--navy)">${GEAR_SVG}</a>
@@ -551,6 +554,7 @@ function startRemote(h) {
       <span style="font-size:15px;font-weight:700">秒</span>
       <button class="rb" type="button" aria-label="5秒増やす" data-t="5">＋</button>
     </div>
+    <label class="rm-switch"><input type="checkbox" id="rmAutoPause"><span>出題したら一時停止で待つ<br><small>問題を読み上げてから「カウントスタート！」</small></span></label>
     <div id="rmActions" style="display:flex;flex-direction:column;gap:10px"></div>
     <div style="margin-top:auto;display:flex;gap:10px">
       <button type="button" id="rmReset" class="btn btn-soft" style="flex:1;font-size:13px;padding:10px;color:var(--red-ink)">最初からやり直す</button>
@@ -583,6 +587,9 @@ function startRemote(h) {
   };
 
   document.getElementById('rmPeople').addEventListener('click', openPeople);
+  const ap = document.getElementById('rmAutoPause');
+  ap.checked = autoPause();
+  ap.addEventListener('change', () => { try { localStorage.setItem('ksox.autoPause', ap.checked ? '1' : '0'); } catch { /* 保存できなくても動作には影響なし */ } });
 
   applyHost(h);
   onGameChange(() => refreshHost());
@@ -611,7 +618,7 @@ async function refreshHost() {
 function setConn(ok) {
   const c = document.getElementById('conn');
   if (!c) return;
-  c.innerHTML = ok ? '<span class="dot"></span>接続中' : '<span class="dot off"></span>再接続中…';
+  c.innerHTML = ok ? '<span class="dot"></span><span class="t">接続中</span>' : '<span class="dot off"></span><span class="t">再接続中…</span>';
   c.style.color = ok ? '#1F7A4D' : 'var(--red-ink)';
 }
 
@@ -632,6 +639,10 @@ function applyHost(h) {
   const pn = document.getElementById('rmPeopleN');
   if (pn) pn.textContent = `${s.mode === 'revival' ? `復活候補 ${h.candidates}` : h.alive}名 ›`;
   renderPeople();
+}
+
+function autoPause() {
+  try { return localStorage.getItem('ksox.autoPause') !== '0'; } catch { return true; }
 }
 
 // ---- 生存者一覧（司会者だけ） ----
@@ -682,7 +693,7 @@ function renderSecret() {
       ${H.current.explanation_ko ? `<div style="font-size:13px;color:var(--sub);line-height:1.5;white-space:pre-wrap">해설：${esc(H.current.explanation_ko)}</div>` : ''}
       ${H.current.q_image || H.current.a_image ? `<div style="font-size:12px;font-weight:700;color:var(--gold-ink)">画像：${[H.current.q_image ? '問題' : '', H.current.a_image ? '解説' : ''].filter(Boolean).join('・')}</div>` : ''}`;
   } else if (H.next) {
-    html = `${head}<div style="font-size:12px;font-weight:800;color:var(--sub)">次の問題（${H.next.kind === 'revival' ? '敗者復活戦用' : '本戦'}）</div>
+    html = `${head}<div style="font-size:12px;font-weight:800;color:var(--sub)">次の問題（${{ revival: '敗者復活戦用', practice: '練習' }[H.next.kind] || '本戦'}）</div>
       <div style="font-size:15px;font-weight:700;line-height:1.45">${esc(H.next.text_ja)}</div>
       <div class="row"><span style="font-size:13px;font-weight:700;color:var(--gold-ink)">正解</span>
       <span class="pill" style="background:${H.next.answer === 'O' ? 'var(--red)' : 'var(--blue)'};color:#fff;padding:2px 14px;font-size:16px">${H.next.answer}</span>
@@ -697,18 +708,29 @@ function renderActions() {
   const s = H.state;
   const rev = s.mode === 'revival';
   const imgNow = s.phase === 'question' ? (s.q && s.q.img) : s.phase === 'reveal' ? (s.a_img || (s.q && s.q.img)) : null;
-  const key = [s.phase, s.mode, s.deadline == null, !!H.next, H.candidates, busyAct, !!imgNow, !!s.img_big].join('|');
+  const practiceLeft = (H.questions || []).filter((q) => q.kind === 'practice' && !q.used).length;
+  const key = [s.phase, s.mode, s.deadline == null, !!H.next, H.candidates, busyAct, !!imgNow, !!s.img_big, practiceLeft, !!s.wait_start].join('|');
   if (key === rmKey) return;
   rmKey = key;
   const b = (act, label, cls = 'btn-light', extra = '') => `<button type="button" class="btn ${cls}" data-act="${act}" ${busyAct ? 'disabled' : ''} ${extra}>${label}</button>`;
   let html = '';
+  const pBtn = (label) => `<button type="button" class="btn rm-big" data-act="practice_start" ${busyAct ? 'disabled' : ''} style="background:#2FA36B;color:#fff;box-shadow:0 5px 0 #1F7A4D">${label}</button>`;
   if (s.phase === 'lobby') {
-    html = `${b('start_question', H.next ? 'ゲーム開始（第1問を出題）' : '問題が登録されていません', 'btn-red rm-big', H.next ? '' : 'disabled')}`;
+    html = `${practiceLeft ? pBtn(`練習問題をはじめる（残り${practiceLeft}問）`) : ''}
+      ${b('start_question', H.next ? (practiceLeft ? '本番スタート！（練習なし）' : '本番スタート！') : '問題が登録されていません', 'btn-red rm-big', H.next ? '' : 'disabled')}`;
   } else if (s.phase === 'question') {
-    html = `<div class="rm-grid">
+    html = s.wait_start
+      ? `<button type="button" class="btn rm-big" data-act="resume" ${busyAct ? 'disabled' : ''} style="background:#2FA36B;color:#fff;box-shadow:0 5px 0 #1F7A4D;font-size:22px">カウントスタート！</button>
+         <div style="font-size:13px;font-weight:700;color:var(--sub);text-align:center">問題を読み上げてから押してください（押すまで回答できません）</div>
+         <div class="rm-grid">${b('close', '締め切る')}${b('reveal', '正解発表')}</div>`
+      : `<div class="rm-grid">
         ${s.deadline == null ? b('resume', '再開') : b('pause', '一時停止')}
         ${b('close', '締め切る')}
       </div>${b('reveal', '正解発表', 'btn-navy rm-big')}`;
+  } else if (s.mode === 'practice') {
+    html = `<div class="note" style="justify-content:center;color:#1F7A4D">練習中：だれも脱落しません</div>
+      ${practiceLeft ? pBtn(`次の練習問題へ（残り${practiceLeft}問）`) : ''}
+      ${b('practice_end', '練習おわり → 本番の受付画面へ', 'btn-navy rm-big')}`;
   } else if (rev) {
     html = `${b('start_question', s.phase === 'revival_intro' ? '復活戦 第1問を出題' : '次の復活問題へ', 'btn-red rm-big', H.next ? '' : 'disabled')}
       ${b('revival_end', `復活戦を終了 → ${H.candidates}名 復活`, 'btn-gold rm-big', s.phase === 'revival_intro' ? 'disabled' : '')}`;
@@ -736,7 +758,8 @@ function renderActions() {
 function onAct(a) {
   const s = H.state;
   const inp = document.getElementById('rmSec');
-  if (a === 'start_question') return act(a, { time: Math.max(3, Math.min(180, Number(inp.value) || 10)) });
+  if (a === 'start_question' || a === 'practice_start') return act(a, { time: Math.max(3, Math.min(180, Number(inp.value) || 10)), paused: autoPause() });
+  if (a === 'practice_end' && !confirm('練習を終わって、本番の受付画面に戻りますか？')) return;
   if (a === 'revival_start' && !confirm('脱落者全員で敗者復活戦を始めますか？')) return;
   if (a === 'revival_end' && !confirm(`復活戦を終了して、${H.candidates}名を本戦に復活させますか？`)) return;
   if (a === 'final' && !confirm('最終結果（優勝者発表）に進みますか？')) return;
@@ -755,7 +778,7 @@ async function act(action, arg = {}, silent = false) {
   try {
     const r = await rpc('host_action', { p_pin: pin, p_action: action, p_arg: arg });
     if (!r.ok) toast(ERR[r.error] || `エラー：${r.error}`);
-    if (action === 'start_question' && r.ok) timeTouched = false;
+    if ((action === 'start_question' || action === 'practice_start') && r.ok) timeTouched = false;
     ok = !!r.ok;
   } catch (e) {
     console.error(e);
@@ -774,11 +797,11 @@ function updateRemoteDyn() {
   const rem = remainingMs(s);
   const rev = s.mode === 'revival';
   let timer = '';
-  if (s.phase === 'question') timer = s.deadline == null ? '<span style="font-size:20px;font-weight:800;color:#B7791F">一時停止中</span>' : `<span style="font-size:14px;font-weight:700;color:var(--sub)">残り</span><span style="font-size:26px;font-weight:800;color:#B7791F">${secs(rem)}秒</span>`;
+  if (s.phase === 'question') timer = s.deadline == null ? `<span style="font-size:20px;font-weight:800;color:#B7791F">${s.wait_start ? 'スタート待ち' : '一時停止中'}</span>` : `<span style="font-size:14px;font-weight:700;color:var(--sub)">残り</span><span style="font-size:26px;font-weight:800;color:#B7791F">${secs(rem)}秒</span>`;
   const total = rev ? `復活候補 ${H.candidates}名` : `生存 ${H.alive} / ${H.total}名`;
   const qtotal = (H.questions || []).filter((q) => q.kind === 'main').length;
   const html = `
-    <div style="display:flex;align-items:baseline;gap:8px">
+    <div style="display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap">
       <span style="font-size:18px;font-weight:800">${esc(phaseLabel(s))}</span>
       ${!rev && s.qno ? `<span style="font-size:13px;font-weight:700;color:var(--sub)">/ 全${qtotal}問</span>` : ''}
       <span class="grow"></span>${timer}

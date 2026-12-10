@@ -134,3 +134,49 @@ button:disabled{cursor:default;opacity:.45}
 .zoomview img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;user-select:none;-webkit-user-select:none}
 .zoomclose{position:absolute;top:14px;right:14px;width:48px;height:48px;border-radius:50%;border:none;background:rgba(255,255,255,.9);color:var(--navy);font-size:28px;font-weight:800;line-height:1}
 .zoomtip{position:absolute;left:0;right:0;bottom:18px;text-align:center;color:#DCE8FA;font-size:12px;font-weight:700;pointer-events:none}
+
+/* ---------- 狭い画面への対応（総点検で追加） ---------- */
+.headrow{min-width:0}
+.headrow .pill{flex-shrink:0}
+.headrow .namepill{flex-shrink:1;min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+.alivetxt{font-size:14px;font-weight:700;color:var(--sub);white-space:nowrap;flex-shrink:0}
+/* 出題中は1画面に収める */
+.phone.fit #app{height:100dvh;min-height:0;overflow:hidden}
+.phone.fit .qcard{min-height:0;flex-shrink:1}
+.phone.fit .qcard.grow{flex:1 1 auto}
+.oxbtn span:not(.o-mark):not(.x-mark){white-space:nowrap}
+.rm-time label{white-space:nowrap}
+.rm-grid .btn,.rm-big{line-height:1.25}
+@media (max-width: 360px){
+  .phone #app{padding:14px;gap:10px}
+  .headrow .pill{font-size:12px;padding:5px 10px}
+  .alivetxt{font-size:12px}
+  .qcard .ja{font-size:20px}
+  .oxgrid.compact .oxbtn{gap:8px;font-size:15px}
+  .oxgrid.compact .o-mark,.oxgrid.compact .x-mark{width:44px;height:44px;font-size:44px}
+  .oxbtn{font-size:16px}
+  .rm-time{padding:6px 6px 6px 14px;gap:6px}
+  .rm-time label{font-size:13px!important}
+  .rm-time .rb{width:38px;height:38px}
+  .rm-time input{width:54px}
+  .rm-grid .btn{font-size:15px;padding:10px}
+  .rm-big{font-size:18px}
+  #rmLogout,#rmReset{font-size:12px!important}
+}
+/* 長い問題がカードからあふれたとき、先頭が隠れないように（中央寄せ＋スクロール対策） */
+.qcard{justify-content:flex-start!important}
+.qcard > :first-child{margin-top:auto}
+.qcard > :last-child{margin-bottom:auto}
+#conn{white-space:nowrap}
+@media (max-width: 360px){ #conn .t{display:none} }
+/* 画面の低いスマホ（iPhone SE など）では O/X ボタンを少し低く */
+@media (max-height: 640px){
+  .oxgrid{height:140px}
+  .oxgrid .o-mark,.oxgrid .x-mark{width:64px;height:64px;font-size:64px}
+  .oxgrid.compact{height:84px}
+}
+
+/* リモコン：出題後に一時停止する設定 */
+.rm-switch{display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:10px 16px;font-size:14px;font-weight:800;line-height:1.35;cursor:pointer}
+.rm-switch small{font-size:11px;font-weight:700;color:var(--sub)}
+.rm-switch input{width:22px;height:22px;accent-color:#2FA36B;flex-shrink:0}

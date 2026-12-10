@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, loop, onGameChange, esc, oMark, xMark, mark,
   playOverlays, PIN_KEY, toast, fillImages, tierList,
-} from './common.js';
+} from './common.js?v=20261210b';
 
 const stage = document.getElementById('stage');
 const LOGO = (h = 48) => `<img src="assets/logo.png" alt="KS情報システム株式会社" style="height:${h}px;display:block">`;
@@ -70,7 +70,7 @@ function render() {
     stage.classList.toggle('gold', st.mode === 'revival' && st.phase !== 'final');
     const big = bigImageId();
     const fn = big ? bigImage : ({ lobby, question, reveal, result, revival_intro: revivalIntro, final }[st.phase] || lobby);
-    stage.innerHTML = deco() + fn() + (st.phase === 'lobby' || big ? '' : cornerQR());
+    stage.innerHTML = deco() + fn() + (st.phase === 'lobby' || st.phase === 'final' || big ? '' : cornerQR());
     drawQR('qr', 345);
     drawQR('qrc', 70);
     loadImages();
@@ -130,14 +130,21 @@ const imgBox = (id) => `<div style="flex:1 1 0;min-height:0;min-width:0;border-r
 
 const qSizeImg = (t) => { const n = (t || '').length; return n <= 26 ? 32 : n <= 44 ? 28 : n <= 70 ? 24 : 21; };
 
+const PRACTICE_PILL = (fs = 20) => `<span class="pill" style="background:#2FA36B;color:#fff;font-size:${fs}px">練習問題 第${st.pno}問</span>`;
 function qBadges(rev) {
+  if (st.mode === 'practice') {
+    return `${PRACTICE_PILL()}<span class="pill pill-white" style="color:#1F7A4D">練習なので脱落はありません</span>
+      <span class="pill pill-white">参加 <span style="color:var(--blue);font-size:22px" data-d="total">0</span>名</span>`;
+  }
   return rev
     ? `<span class="pill pill-gold" style="font-size:20px">敗者復活戦 第${st.rno}問</span>
        <span class="pill pill-white">復活候補 <span style="color:#B7791F;font-size:22px" data-d="cand">0</span>名 <span style="color:var(--sub);font-size:15px;font-weight:700">（本戦の生存者 <span data-d="alive">0</span>名は休憩中）</span></span>`
     : `<span class="pill pill-navy">第${st.qno}問</span>
        <span class="pill pill-white">生存 <span style="color:var(--blue);font-size:22px" data-d="alive">0</span> / <span data-d="total">0</span>名</span>`;
 }
-const qLabel = (rev) => `<div style="font-size:16px;font-weight:800;color:${rev ? '#B7791F' : 'var(--blue)'};letter-spacing:.1em">${rev ? 'REVIVAL CHANCE ・ 最後まで残れば復活！' : `QUESTION ${String(st.qno).padStart(2, '0')}`}</div>`;
+const qLabel = (rev) => st.mode === 'practice'
+  ? `<div style="font-size:16px;font-weight:800;color:#1F7A4D;letter-spacing:.1em">PRACTICE ${String(st.pno).padStart(2, '0')} ・ 練習問題（脱落なし）</div>`
+  : `<div style="font-size:16px;font-weight:800;color:${rev ? '#B7791F' : 'var(--blue)'};letter-spacing:.1em">${rev ? 'REVIVAL CHANCE ・ 最後まで残れば復活！' : `QUESTION ${String(st.qno).padStart(2, '0')}`}</div>`;
 const ring = (size, rev, fs) => `
   <div style="position:relative;width:${size}px;height:${size}px">
     <svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 180 180"><circle cx="90" cy="90" r="78" fill="none" stroke="${rev ? 'var(--gold-bg-2)' : 'var(--bg-2)'}" stroke-width="16"/><circle data-d="ring" cx="90" cy="90" r="78" fill="none" stroke="var(--gold)" stroke-width="16" stroke-linecap="round" stroke-dasharray="490" stroke-dashoffset="0" transform="rotate(-90 90 90)"/></svg>
@@ -221,12 +228,12 @@ function reveal() {
     : `<div style="font-size:${img ? qSizeImg(q.text_ja) : qSize(q.text_ja)}px;font-weight:800;line-height:1.4">${esc(q.text_ja)}</div>
        ${q.text_ko ? `<div style="font-size:${img ? 18 : 22}px;color:var(--sub)">${esc(q.text_ko)}</div>` : ''}`;
   const pills = `<span class="pill" style="background:#E3F5EC;color:#1F7A4D;font-size:17px">${rightPill} 正解</span>
-        <span class="pill" style="background:var(--bg);color:var(--sub);font-size:17px">${wrongPill} ${rev ? '復活ならず' : '脱落'}</span>`;
+        <span class="pill" style="background:var(--bg);color:var(--sub);font-size:17px">${wrongPill} ${st.mode === 'practice' ? '不正解' : rev ? '復活ならず' : '脱落'}</span>`;
   const head = `<div style="display:flex;align-items:center;gap:10px"><span class="pill pill-gold" style="font-size:16px">${hasEx ? '解説' : '問題'}</span><span style="font-size:16px;font-weight:700;color:var(--sub)">${hasEx ? '해설' : '문제'}</span></div>`;
   const footer = `<div style="position:absolute;left:48px;bottom:30px" class="pill pill-white">
-      <span style="font-size:18px">${rev ? '復活候補' : '生存'} <span style="color:${rev ? '#B7791F' : 'var(--blue)'};font-size:26px">${L.after}</span> 名</span>
+      <span style="font-size:18px">${st.mode === 'practice' ? '練習なので全員そのまま！ 参加' : rev ? '復活候補' : '生存'} <span style="color:${rev ? '#B7791F' : 'var(--blue)'};font-size:26px">${L.after}</span> 名</span>
     </div>`;
-  const badge = rev ? `<span class="pill pill-gold" style="font-size:20px">敗者復活戦 第${st.rno}問</span>` : `<span class="pill pill-navy">第${st.qno}問</span>`;
+  const badge = st.mode === 'practice' ? PRACTICE_PILL() : rev ? `<span class="pill pill-gold" style="font-size:20px">敗者復活戦 第${st.rno}問</span>` : `<span class="pill pill-navy">第${st.qno}問</span>`;
   if (img) {
     const exLen = exJa.length;
     const exFs = exLen > 60 ? 21 : exLen > 34 ? 24 : 26;
@@ -252,11 +259,11 @@ function reveal() {
               <span style="font-size:30px;font-weight:800;color:#1F7A4D">${st.answer === 'O' ? L.o : L.x}<span style="font-size:15px"> 名</span></span>
             </div>
             <div style="background:var(--bg);border-radius:18px;padding:10px 16px;display:flex;align-items:center;justify-content:space-between">
-              <span style="font-size:16px;font-weight:800;color:var(--sub)">${st.answer === 'O' ? 'X' : 'O'} ${rev ? '復活ならず' : '脱落'}</span>
+              <span style="font-size:16px;font-weight:800;color:var(--sub)">${st.answer === 'O' ? 'X' : 'O'} ${st.mode === 'practice' ? '不正解' : rev ? '復活ならず' : '脱落'}</span>
               <span style="font-size:30px;font-weight:800;color:var(--sub)">${st.answer === 'O' ? L.x : L.o}<span style="font-size:15px"> 名</span></span>
             </div>
             <div style="margin-top:auto;text-align:center">
-              <div style="font-size:16px;font-weight:800;color:var(--sub)">${rev ? '復活候補' : '生存者'}</div>
+              <div style="font-size:16px;font-weight:800;color:var(--sub)">${st.mode === 'practice' ? '参加者（全員そのまま）' : rev ? '復活候補' : '生存者'}</div>
               <div style="font-size:68px;font-weight:800;line-height:1;color:${rev ? '#B7791F' : 'var(--blue)'}">${L.after}<span style="font-size:22px;color:var(--sub)"> 名</span></div>
             </div>
           </div>
@@ -285,9 +292,9 @@ function bigImage() {
   const rev = st.mode === 'revival';
   const q = st.q || {};
   const isQ = st.phase === 'question';
-  const no = rev ? `敗者復活戦 第${st.rno}問` : `第${st.qno}問`;
+  const no = st.mode === 'practice' ? `練習問題 第${st.pno}問` : rev ? `敗者復活戦 第${st.rno}問` : `第${st.qno}問`;
   const head = isQ
-    ? `<span class="pill ${rev ? 'pill-gold' : 'pill-navy'}" style="font-size:16px;padding:6px 16px;flex-shrink:0">${no}</span>
+    ? `<span class="pill ${rev ? 'pill-gold' : 'pill-navy'}" style="${st.mode === 'practice' ? 'background:#2FA36B;' : ''}font-size:16px;padding:6px 16px;flex-shrink:0">${no}</span>
        <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:2px">
          <div style="font-size:24px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q.text_ja)}</div>
          ${q.text_ko ? `<div style="font-size:15px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q.text_ko)}</div>` : ''}
@@ -366,15 +373,22 @@ function final() {
   for (let i = 0; i < 34; i++) bits += `<div class="bubble" aria-hidden="true" style="left:${(i * 137) % 1260}px;top:${(i * 263) % 700}px;width:${i % 3 ? 20 : 12}px;height:${i % 3 ? 8 : 12}px;border-radius:${i % 3 ? '3px' : '50%'};background:${cs[i % 5]};transform:rotate(${(i * 47) % 180}deg)"></div>`;
   const names = w.length === 1
     ? `<div style="font-size:96px;font-weight:800;line-height:1.1;color:var(--red)">${esc(w[0])} さん</div>`
-    : `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-height:300px;overflow:hidden">${w.map((n) => `<span class="chip" style="font-size:${w.length > 24 ? 16 : 22}px;padding:8px 18px;background:var(--bg)">${esc(n)}</span>`).join('')}</div>`;
+    : (() => {
+      const n = w.length;
+      const fs = n <= 12 ? 22 : n <= 24 ? 18 : n <= 40 ? 15 : n <= 60 ? 13 : 12;
+      const pad = n <= 24 ? '8px 18px' : n <= 60 ? '5px 12px' : '4px 9px';
+      const gap = n <= 24 ? 10 : 6;
+      return `<div style="display:flex;flex-wrap:wrap;gap:${gap}px;justify-content:center;flex:0 1 auto;min-height:0;overflow:hidden;align-content:flex-start">${w.map((x) => `<span class="chip" style="font-size:${fs}px;padding:${pad};background:var(--bg)">${esc(x)}</span>`).join('')}</div>`;
+    })();
   return `${bits}
     <div style="position:absolute;left:48px;top:28px">${LOGO(48)}</div>
-    <div class="s-card" style="left:50%;top:50%;transform:translate(-50%,-46%);width:1000px;padding:48px 56px;display:flex;flex-direction:column;align-items:center;gap:18px">
+    <div style="position:absolute;left:0;right:0;top:84px;bottom:36px;display:flex;align-items:center;justify-content:center">
+    <div class="s-card" style="position:relative;width:1040px;max-height:100%;padding:${w.length > 40 ? 28 : 40}px 48px;display:flex;flex-direction:column;align-items:center;gap:${w.length > 40 ? 12 : 16}px">
       <span class="pill pill-navy" style="font-size:20px;padding:8px 22px">最終結果</span>
-      <div style="font-size:${w.length === 1 ? 44 : 52}px;font-weight:800">${w.length === 1 ? '優勝は…' : w.length ? `最後まで生き残った ${w.length}名` : '生存者なし'}</div>
+      <div style="font-size:${w.length === 1 ? 44 : w.length > 40 ? 40 : 52}px;font-weight:800;flex-shrink:0">${w.length === 1 ? '優勝は…' : w.length ? `最後まで生き残った ${w.length}名` : '生存者なし'}</div>
       ${names}
-      <div style="font-size:24px;font-weight:800;color:var(--sub)">おめでとうございます！</div>
-    </div>`;
+      <div style="font-size:24px;font-weight:800;color:var(--sub);flex-shrink:0">おめでとうございます！</div>
+    </div></div>`;
 }
 
 // ---------- 動的な数字 ----------
@@ -393,7 +407,7 @@ function updateDyn() {
     const dur = (st.duration || 10) * 1000;
     const paused = st.deadline == null;
     setText('sec', paused ? Math.ceil(rem / 1000) : Math.ceil(rem / 1000));
-    setText('seclab', paused ? '一時停止中' : rem <= 0 ? '締め切り' : '残り秒');
+    setText('seclab', st.wait_start ? 'スタート待ち' : paused ? '一時停止中' : rem <= 0 ? '締め切り' : '残り秒');
     const ring = stage.querySelector('[data-d="ring"]');
     if (ring) ring.setAttribute('stroke-dashoffset', String(490 * (1 - Math.max(0, Math.min(1, rem / dur)))));
   }

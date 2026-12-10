@@ -1,10 +1,11 @@
 // 問題管理ページ（司会者 PIN 必須）
-import { rpc, esc, toast, PIN_KEY, tierList } from './common.js';
+import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210b';
 
 const app = document.getElementById('app');
 let pin = sessionStorage.getItem(PIN_KEY);
 let H = null;
 let tab = 'main';
+const KIND_LABEL = { main: '本戦', revival: '敗者復活戦', practice: '練習（アイスブレイク）' };
 let selected = new Set();
 let editing = null;      // 編集中の問題 id
 let formAnswer = 'O';
@@ -15,7 +16,12 @@ export const SAMPLE = `# KS 忘年会 OXクイズ 問題ファイル
 # 1行＝1問：  問題(日本語) | 문제(한국어) | O か X | 解説(日本語) | 해설(한국어) | 制限時間(秒)
 # 한국어・解説・해설・制限時間は省略できます（省略時は10秒）
 # 画像はメモ帳では入れられません。読み込んだ後、問題管理ページの「編集」から追加してください。
-# 「#」で始まる行はコメント。「#敗者復活」の行より下は敗者復活戦用の問題になります。
+# 「#」で始まる行はコメント。「#敗者復活」の行より下は敗者復活戦用、「#練習」の行より下は練習問題（脱落なし）になります。「#本戦」で本戦に戻ります。
+
+#練習
+クリスマスは12月25日である。 | 크리스마스는 12월 25일이다. | O | 練習なので間違えても大丈夫！ | 연습이라 틀려도 괜찮아요!
+
+#本戦
 
 富士山は日本で一番高い山である。 | 후지산은 일본에서 가장 높은 산이다. | O | 標高3,776mで日本一です。 | 해발 3,776m로 일본에서 가장 높아요.
 KS情報システムの創業は、20世紀である。 | KS정보시스템의 창업은 20세기이다. | O | [解説を書いてください] | [해설을 써 주세요] | 15
@@ -69,13 +75,15 @@ function renderLogin() {
 // ---------------------------------------------------------------------
 function render() {
   const qs = H.questions;
-  const nMain = qs.filter((q) => q.kind === 'main').length;
+  const nMain = qs.filter((q) => q.kind === 'main').length; // eslint-disable-line
   const nRev = qs.filter((q) => q.kind === 'revival').length;
+  const nPr = qs.filter((q) => q.kind === 'practice').length;
   app.innerHTML = `
     <div class="hdr">
       <img src="assets/logo.png" alt="KS情報システム株式会社" style="height:48px">
       <h1 style="margin:0;font-size:24px">問題管理</h1>
       <div class="tabs" role="tablist" aria-label="表示切替">
+        <button role="tab" class="pr" data-tab="practice" aria-selected="${tab === 'practice'}">練習 <span style="opacity:.8">${nPr}</span></button>
         <button role="tab" data-tab="main" aria-selected="${tab === 'main'}">本戦 <span style="opacity:.8">${nMain}</span></button>
         <button role="tab" class="rev" data-tab="revival" aria-selected="${tab === 'revival'}">敗者復活戦 <span style="opacity:.8">${nRev}</span></button>
         <button role="tab" data-tab="settings" aria-selected="${tab === 'settings'}">設定</button>
@@ -127,13 +135,14 @@ function listView() {
               <th scope="col" style="width:8%;text-align:center">時間</th>
               <th scope="col" style="width:12%"><br></th>
             </tr></thead>
-            <tbody>${rows || `<tr><td colspan="7" style="text-align:center;color:var(--sub);padding:40px 0">${tab === 'main' ? '本戦' : '敗者復活戦'}の問題がまだありません。右のフォームかメモ帳で追加してください。</td></tr>`}</tbody>
+            <tbody>${rows || `<tr><td colspan="7" style="text-align:center;color:var(--sub);padding:40px 0">${KIND_LABEL[tab]}の問題がまだありません。「＋ 問題を追加」かメモ帳で追加してください。</td></tr>`}</tbody>
           </table>
         </div>
         ${tab === 'revival' ? '<div style="font-size:13px;color:var(--sub)">敗者復活戦の問題が足りなくなったら、本戦の未出題の問題を後ろから自動で使います。</div>' : ''}
+        ${tab === 'practice' ? '<div style="font-size:13px;color:var(--sub)">練習問題はゲーム開始前のアイスブレイク用です。間違えても時間切れでも、だれも脱落しません。司会者リモコンの「練習問題をはじめる」で出題します。</div>' : ''}
       </div>
       <form class="side" id="qf">
-        <div style="font-size:18px;font-weight:800">${ed ? '問題を編集' : `1問ずつ追加（${tab === 'main' ? '本戦' : '敗者復活戦'}）`}</div>
+        <div style="font-size:18px;font-weight:800">${ed ? '問題を編集' : `1問ずつ追加（${KIND_LABEL[tab]}）`}</div>
         <label class="lbl">問題文（日本語）<textarea id="fJa" rows="2" required placeholder="例：富士山は日本一高い山である。">${ed ? esc(ed.text_ja) : ''}</textarea></label>
         <label class="lbl">問題文（한국어・任意）<textarea id="fKo" rows="2" placeholder="예: 후지산은 일본에서 가장 높은 산이다.">${ed ? esc(ed.text_ko) : ''}</textarea></label>
         <div class="lbl">正解<div class="oxsel" role="radiogroup" aria-label="正解">
@@ -314,6 +323,7 @@ export function parseTxt(text) {
     if (line.startsWith('#') || line.startsWith('＃')) {
       const tag = line.replace(/^[#＃]\s*/, '').replace(/\s+/g, '');
       if (/^(敗者復活戦?|復活戦?|패자부활전?|부활전?)$/.test(tag)) kind = 'revival';
+      else if (/^(練習(問題)?|연습(문제)?)$/.test(tag)) kind = 'practice';
       else if (/^(本戦|本選|본선|본전)$/.test(tag)) kind = 'main';
       return;
     }
@@ -371,15 +381,15 @@ async function onImport(e) {
 function settingsView() {
   const tl = tierList(H.state);
   const row = (t, i) => `
-    <div style="display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end">
-      <div style="font-size:16px;font-weight:800;padding-bottom:12px">${['1等', '2等', '3等'][i]}</div>
+    <div class="tierrow">
+      <div class="tiername">${['1等', '2等', '3等'][i]}</div>
       <div class="lbl">順位の範囲
         <div style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;color:var(--navy)">
           <span data-from="${i}" style="min-width:28px;text-align:right">${t.from}</span>位 〜
-          <input id="t${i + 1}" type="number" min="1" max="999" value="${t.to}" style="width:80px">位
+          <input id="t${i + 1}" type="number" inputmode="numeric" min="1" max="999" value="${t.to}" style="width:84px;flex:0 0 84px">位
         </div>
       </div>
-      <label class="lbl">賞金<input id="p${i + 1}" value="${esc(t.amount ?? '')}" placeholder="例：3000"></label>
+      <label class="lbl">賞金<input id="p${i + 1}" inputmode="numeric" value="${esc(t.amount ?? '')}" placeholder="例：3000" style="width:100%;box-sizing:border-box"></label>
     </div>`;
   return `
     <div class="set">

@@ -138,8 +138,8 @@ export function phaseLabel(st) {
   const rev = st.mode === 'revival';
   switch (st.phase) {
     case 'lobby': return '受付中';
-    case 'question': return rev ? `敗者復活戦 第${st.rno}問` : `第${st.qno}問`;
-    case 'reveal': return rev ? `敗者復活戦 第${st.rno}問 正解発表` : `第${st.qno}問 正解発表`;
+    case 'question': return st.mode === 'practice' ? `練習問題 第${st.pno}問` : rev ? `敗者復活戦 第${st.rno}問` : `第${st.qno}問`;
+    case 'reveal': return st.mode === 'practice' ? `練習問題 第${st.pno}問 正解発表` : rev ? `敗者復活戦 第${st.rno}問 正解発表` : `第${st.qno}問 正解発表`;
     case 'result': return 'ラウンド結果';
     case 'revival_intro': return '敗者復活戦 準備';
     case 'final': return '最終結果';
