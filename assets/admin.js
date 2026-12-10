@@ -1,5 +1,5 @@
 // 問題管理ページ（司会者 PIN 必須）
-import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210b';
+import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210c';
 
 const app = document.getElementById('app');
 let pin = sessionStorage.getItem(PIN_KEY);
@@ -394,7 +394,7 @@ function settingsView() {
   return `
     <div class="set">
       <h2>賞金と順位の範囲</h2>
-      <div style="font-size:14px;color:var(--sub);line-height:1.6">「〜何位まで」を入れると、次の賞の開始順位が自動で決まります。生存者がその人数以下になった瞬間に「賞金確定」のお祝い演出が出ます。賞金は数字だけ入れると「3,000円」のように表示されます。</div>
+      <div style="font-size:14px;color:var(--sub);line-height:1.6">「〜何位まで」を入れると、次の賞の開始順位が自動で決まります。賞金の範囲と金額は受付画面に表示されます（自動の「賞金確定」ポップアップは出ません）。賞金は数字だけ入れると「3,000円」のように表示されます。</div>
       ${tl.map(row).join('')}
       <button class="btn btn-navy" id="savePrize" style="align-self:flex-start">賞金と範囲を保存</button>
     </div>

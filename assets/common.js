@@ -103,27 +103,12 @@ function confettiHtml() {
   return h;
 }
 
-const TROPHY = '<svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="#D4931C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>';
-
-function fmtAmount(a) {
-  const s = String(a ?? '').trim();
-  if (!s) return '';
-  return /^[0-9,]+$/.test(s) ? Number(s.replace(/,/g, '')).toLocaleString('ja-JP') + '<span style="font-size:.45em">円</span>' : esc(s);
-}
-
 // サーバーからの演出リストを再生
 export function playOverlays(list, opts = {}) {
   for (const o of list || []) {
-    if (o.type === 'prize') {
-      overlay(`<div class="ov-card">
-        <div style="font-size:clamp(40px,9vmin,90px)">${TROPHY}</div>
-        <div class="pill pill-navy" style="font-size:clamp(16px,3vmin,26px);padding:.4em 1.2em">${esc(o.label)}</div>
-        <div class="mid">賞金</div>
-        <div class="big" style="color:var(--red)">${fmtAmount(o.amount)}</div>
-        <div class="mid">確定！</div>
-        <div class="sm" style="color:var(--sub)">生き残っている ${o.n}名 のみなさん、おめでとう！</div>
-      </div>`, 'navy', 1100, true);
-    } else if (o.type === 'allrevive') {
+    // 賞金確定ポップアップは使わない（サーバーから来ても表示しない）
+    if (o.type === 'prize') continue;
+    if (o.type === 'allrevive') {
       overlay(`<div class="mid">全員不正解…！</div><div class="big">全員復活！</div><div class="sm">この問題は脱落なし。気を取り直して次へ！</div>`, 'blue', 1100, true);
     } else if (o.type === 'rev_allwrong') {
       overlay(`<div class="mid">敗者復活戦</div><div class="big">全員不正解！</div><div class="sm">もう一度チャンス！</div>`, 'gold', 900);

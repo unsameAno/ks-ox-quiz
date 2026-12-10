@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, loop, onGameChange, esc, oMark, xMark, mark,
   playOverlays, PIN_KEY, toast, fillImages, tierList,
-} from './common.js?v=20261210b';
+} from './common.js?v=20261210c';
 
 const stage = document.getElementById('stage');
 const LOGO = (h = 48) => `<img src="assets/logo.png" alt="KS情報システム株式会社" style="height:${h}px;display:block">`;
@@ -322,9 +322,7 @@ function result() {
   const max = Math.max(1, ...hist.map((h) => h.n));
   const p = st.prizes || {};
   const alive = D.alive;
-  const tl = tierList(st);
-  const hit = tl.find((t) => alive >= 1 && alive <= t.to);
-  const tier = hit ? `${hit.label} 賞金確定ライン突破！` : '';
+  const tier = ''; // 賞金確定の自動表示は使わない
   const bars = hist.map((h, i) => {
     const last = i === hist.length - 1;
     return `<div style="flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px">
