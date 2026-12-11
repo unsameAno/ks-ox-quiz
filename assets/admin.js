@@ -120,6 +120,10 @@ function listView() {
             メモ帳(.txt)で一括読み込み
           </button>
           <input type="file" id="impFile" accept=".txt,text/plain" class="hidden">
+          <button class="btn btn-light" id="expBtn" title="練習・本戦・敗者復活戦の全問題をメモ帳(.txt)で保存します（画像は含みません）">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            メモ帳(.txt)に書き出し
+          </button>
           <button class="btn btn-light" id="newBtn">＋ 問題を追加</button>
           <button class="btn btn-soft" id="sampleBtn" style="font-size:13px">書き方サンプル(.txt)</button>
           <button class="btn btn-danger" id="delBtn" style="margin-left:auto" ${selected.size ? '' : 'disabled'}>選択した${selected.size}問を削除</button>
@@ -293,6 +297,7 @@ function bindList() {
   });
   document.getElementById('impBtn').addEventListener('click', () => document.getElementById('impFile').click());
   document.getElementById('impFile').addEventListener('change', onImport);
+  document.getElementById('expBtn').addEventListener('click', onExport);
   bindDrag();
 }
 
@@ -407,6 +412,41 @@ export function parseTxt(text) {
   return { rows, errors };
 }
 
+// ---------- メモ帳書き出し（読み込みと同じ形式。そのまま読み込み直せる） ----------
+export function toTxt(questions) {
+  // 1つの欄の中に改行や「|」があると読み込みで崩れるので置き換える
+  const cell = (s) => String(s || '').replace(/\r?\n/g, ' ').replace(/[|｜]/g, '／').trim();
+  const line = (q) => {
+    const f = [cell(q.text_ja)];
+    if (cell(q.text_ko)) f.push(cell(q.text_ko));
+    f.push(q.answer);
+    const ex = [cell(q.explanation), cell(q.explanation_ko)];
+    while (ex.length && !ex[ex.length - 1]) ex.pop();
+    f.push(...ex, String(q.time_limit || 10));
+    return f.join(' | ');
+  };
+  const out = [
+    '# KS 忘年会 OXクイズ 問題ファイル（問題管理から書き出し）',
+    '# 1行＝1問：  問題(日本語) | 문제(한국어) | O か X | 解説(日本語) | 해설(한국어) | 制限時間(秒)',
+    '# 画像は含まれていません。読み込んだ後、問題管理ページの「編集」から追加してください。',
+  ];
+  for (const [kind, tag] of [['practice', '#練習'], ['main', '#本戦'], ['revival', '#敗者復活']]) {
+    const qs = questions.filter((q) => q.kind === kind);
+    if (!qs.length) continue;
+    out.push('', tag, ...qs.map(line));
+  }
+  return out.join('\n') + '\n';
+}
+
+function onExport() {
+  if (!H.questions.length) return toast('書き出す問題がありません');
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  download(`OXクイズ_問題_${ymd}.txt`, toTxt(H.questions));
+  const nImg = H.questions.filter((q) => q.q_image || q.a_image).length;
+  toast(`${H.questions.length}問を書き出しました${nImg ? `（画像${nImg}問分は含まれません）` : ''}`, nImg ? 5000 : 3000);
+}
+
 async function onImport(e) {
   const file = e.target.files[0];
   e.target.value = '';
@@ -414,12 +454,13 @@ async function onImport(e) {
   const { rows, errors } = parseTxt(decode(await file.arrayBuffer()));
   if (!rows.length) return alert('読み込める問題がありませんでした。\n書き方サンプルを確認してください。');
   const nm = rows.filter((r) => r.kind === 'main').length;
-  const nr = rows.length - nm;
+  const nr = rows.filter((r) => r.kind === 'revival').length;
+  const np = rows.filter((r) => r.kind === 'practice').length;
   const m = document.createElement('div');
   m.className = 'modal';
   m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="impT" style="max-width:460px">
       <h2 id="impT" style="margin:0;font-size:20px">${esc(file.name)}</h2>
-      <div style="font-size:16px;font-weight:700">本戦 <b>${nm}</b>問 ・ 敗者復活戦 <b>${nr}</b>問</div>
+      <div style="font-size:16px;font-weight:700">${np ? `練習 <b>${np}</b>問 ・ ` : ''}本戦 <b>${nm}</b>問 ・ 敗者復活戦 <b>${nr}</b>問</div>
       ${errors.length ? `<div style="font-size:13px;color:var(--red-ink);font-weight:700">読み込めなかった行：${errors.slice(0, 15).join(', ')}${errors.length > 15 ? ' …' : ''}</div>` : ''}
       <div style="font-size:14px;color:var(--sub);text-align:center">今ある問題（${H.questions.length}問）はどうしますか？</div>
       <div style="display:flex;flex-direction:column;gap:10px;width:100%">
