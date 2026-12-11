@@ -180,3 +180,13 @@ button:disabled{cursor:default;opacity:.45}
 .rm-switch{display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:10px 16px;font-size:14px;font-weight:800;line-height:1.35;cursor:pointer}
 .rm-switch small{font-size:11px;font-weight:700;color:var(--sub)}
 .rm-switch input{width:22px;height:22px;accent-color:#2FA36B;flex-shrink:0}
+
+/* 全員の順位（スマホ） */
+.rank-list{background:#fff;border-radius:24px;padding:8px;display:flex;flex-direction:column;gap:2px;box-shadow:0 12px 40px rgba(27,58,122,.10);margin-bottom:24px}
+.rank-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;min-width:0}
+.rank-row .rk{flex:0 0 52px;text-align:center;font-size:13px;font-weight:800;padding:4px 0;border-radius:999px;background:var(--navy);color:#fff}
+.rank-row .nm{font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.rank-row .lb{flex-shrink:0;font-size:11px;font-weight:700;color:var(--sub)}
+.rank-row.top{background:var(--gold-bg)}
+.rank-row.top .rk{background:var(--gold);color:#4A3000}
+.rank-row.me{outline:3px solid var(--blue);outline-offset:-3px;background:#EEF4FD}

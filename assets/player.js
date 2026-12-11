@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, X_SVG, loop, onGameChange, esc, oMark, xMark, mark, GEAR_SVG,
   toast, overlay, playOverlays, phaseLabel, HOST_NAMES, PIN_KEY, PLAYER_KEY, fillImages,
-} from './common.js?v=20261210d';
+} from './common.js?v=20261211a';
 
 const app = document.getElementById('app');
 const LOGO = '<img class="logo" src="assets/logo.png" alt="KS情報システム株式会社">';
@@ -348,7 +348,7 @@ function render() {
   const me = P.me;
   const rem = remainingMs(st);
   const closed = st.phase === 'question' && (st.deadline == null || rem <= 0);
-  const key = [st.phase, st.mode, st.seq, me.status, eligible(), closed, st.deadline == null, myChoice, st.answer].join('|');
+  const key = [st.phase, st.mode, st.seq, me.status, eligible(), closed, st.deadline == null, myChoice, st.answer, (P.ranking || []).length].join('|');
   if (key === viewKey) return updateDyn();
   if (viewKey && key.split('|').slice(0, 3).join('|') !== viewKey.split('|').slice(0, 3).join('|')) closeZoom();
   viewKey = key;
@@ -423,6 +423,23 @@ function render() {
           ? '<div style="font-size:30px;font-weight:800">復活のチャンス！</div><div style="font-size:16px;font-weight:700;color:var(--sub);line-height:1.6">問題に正解し続けて、<br>復活戦の終了まで残れば本戦に復活！</div>'
           : '<div style="font-size:28px;font-weight:800">ひと休み</div><div style="font-size:16px;font-weight:700;color:var(--sub);line-height:1.6">敗者復活戦の間は休憩です。<br>復活者が決まったら本戦再開！</div>'}
         <div style="font-size:15px;font-weight:800">挑戦者 <span data-d="cand">0</span>名</div>
+      </div>`;
+  } else if (st.phase === 'ranking') {
+    setTheme('');
+    const list = P.ranking || [];
+    const myR = me.status === 'alive' ? 1 : me.rank_lo;
+    const tie = myR ? list.filter((x) => x.r === myR).length : 0;
+    app.innerHTML = `<div style="display:flex;justify-content:center;margin-top:12px">${LOGO}</div>
+      <div class="center-card" style="margin-top:16px;gap:8px">
+        <span class="pill pill-navy">全員の順位</span>
+        ${myR
+          ? `<div style="font-size:15px;font-weight:800;color:var(--sub)">あなたの順位</div>
+             <div style="font-size:64px;font-weight:800;line-height:1;color:${myR === 1 ? 'var(--gold-d)' : 'var(--blue)'}">${myR}<span style="font-size:24px">位</span></div>
+             <div style="font-size:14px;font-weight:700;color:var(--sub)">${list.length}名中${tie > 1 ? `（${tie}名同率）` : ''}</div>`
+          : `<div style="font-size:18px;font-weight:800;color:var(--sub)">${me.out_label === '途中参加' ? '途中参加のため順位はありません' : '最後まで参加ありがとう！'}</div>`}
+      </div>
+      <div class="rank-list" style="margin-top:14px">
+        ${list.map((x) => `<div class="rank-row${x.n === me.name ? ' me' : ''}${x.r === 1 ? ' top' : ''}"><span class="rk">${x.r ? `${x.r}位` : '—'}</span><span class="nm">${esc(x.n)}</span>${x.l ? `<span class="lb">${esc(x.l)}</span>` : ''}</div>`).join('')}
       </div>`;
   } else if (st.phase === 'final') {
     setTheme('');
@@ -586,6 +603,10 @@ function startRemote(h) {
   };
 
   document.getElementById('rmPeople').addEventListener('click', openPeople);
+  document.getElementById('rmSecret').addEventListener('click', (e) => {
+    if (e.target.closest('[data-pick]')) openPicker();
+    else if (e.target.closest('[data-unpick]')) act('set_next', { id: '' }, true).then((ok) => ok && toast('順番どおりに戻しました'));
+  });
   const ap = document.getElementById('rmAutoPause');
   ap.checked = autoPause();
   ap.addEventListener('change', () => { try { localStorage.setItem('ksox.autoPause', ap.checked ? '1' : '0'); } catch { /* 保存できなくても動作には影響なし */ } });
@@ -700,7 +721,76 @@ function renderSecret() {
   } else {
     html = `${head}<div style="font-size:15px;font-weight:700">${s.mode === 'revival' ? '出題できる問題がありません' : '本戦の問題はすべて出題済みです'}</div>`;
   }
+  html += pickFooter();
   if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+  renderPicker();
+}
+
+// ---- 次の問題を選ぶ（司会者が自由に番号を移動） ----
+const KIND_LABEL = { practice: '練習', main: '本戦', revival: '敗者復活戦' };
+function pickKinds(s) {
+  return s.mode === 'practice' ? ['practice'] : s.mode === 'revival' ? ['revival', 'main'] : ['main'];
+}
+function qNumbered() {
+  const out = [];
+  const cnt = {};
+  for (const q of (H.questions || [])) { cnt[q.kind] = (cnt[q.kind] || 0) + 1; out.push({ ...q, no: cnt[q.kind] }); }
+  return out;
+}
+function pickFooter() {
+  const s = H.state;
+  if (s.phase === 'final' || s.phase === 'ranking') return '';
+  const nx = H.next && qNumbered().find((q) => q.id === H.next.id);
+  const inQ = s.phase === 'question' || s.phase === 'reveal';
+  const lab = nx ? `${inQ ? '次：' : ''}${KIND_LABEL[nx.kind]} ${nx.no}番${s.next_id ? '（選択中）' : ''}` : '';
+  return `<div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">
+      ${lab ? `<span style="flex-basis:100%;font-size:12px;font-weight:800;color:${s.next_id ? 'var(--red)' : 'var(--sub)'}">${esc(lab)}</span>` : ''}
+      <span class="grow"></span>
+      ${s.next_id ? '<button type="button" class="btn btn-soft" data-unpick style="padding:6px 12px;font-size:12px;box-shadow:none">順番どおりに戻す</button>' : ''}
+      <button type="button" class="btn btn-navy" data-pick style="padding:6px 14px;font-size:13px;box-shadow:none">問題を選ぶ</button>
+    </div>`;
+}
+function openPicker() {
+  const m = document.createElement('div');
+  m.className = 'modal';
+  m.id = 'pickModal';
+  m.style.alignItems = 'stretch';
+  m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="pickT" style="max-width:520px;align-items:stretch;max-height:100%;overflow:hidden">
+      <div class="row"><h2 id="pickT" style="margin:0;font-size:20px">次に出す問題を選ぶ</h2><span class="grow"></span><button type="button" class="btn btn-soft" data-close style="padding:8px 16px;font-size:14px">閉じる</button></div>
+      <div style="font-size:12px;font-weight:700;color:var(--sub)">選んだ問題が次の出題になります。そのあとは残りの問題を順番どおりに出します。</div>
+      <div id="pickList" style="display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:120px"></div>
+    </div>`;
+  document.body.appendChild(m);
+  m.addEventListener('click', async (e) => {
+    if (e.target === m || e.target.closest('[data-close]')) { m.remove(); return; }
+    const b = e.target.closest('[data-qid]');
+    if (b) {
+      const q = qNumbered().find((x) => x.id === b.dataset.qid);
+      if (q && q.used && !confirm('この問題は出題済みです。もう一度出しますか？')) return;
+      if (await act('set_next', { id: b.dataset.qid }, true)) { m.remove(); toast(`次の問題：${KIND_LABEL[q.kind]} ${q.no}番`); }
+    }
+  });
+  renderPicker();
+}
+function renderPicker() {
+  const m = document.getElementById('pickModal');
+  if (!m || !H) return;
+  const kinds = pickKinds(H.state);
+  const nextId = H.next && H.next.id;
+  const curId = H.state.q && (H.state.phase === 'question' || H.state.phase === 'reveal') ? H.state.q.id : null;
+  const list = qNumbered().filter((q) => kinds.includes(q.kind))
+    .sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind))
+    .map((q) => {
+      const isNext = q.id === nextId; const isCur = q.id === curId;
+      return `<button type="button" data-qid="${q.id}" class="btn" style="justify-content:flex-start;gap:10px;padding:10px 12px;border-radius:16px;box-shadow:none;text-align:left;
+          background:${isNext ? '#FFE9EA' : q.used ? 'var(--bg)' : '#fff'};border:2px solid ${isNext ? 'var(--red)' : 'var(--bg-2)'};color:var(--navy)">
+        <span style="flex:0 0 auto;font-size:12px;font-weight:800;padding:4px 8px;border-radius:999px;background:${q.kind === 'revival' ? 'var(--gold)' : q.kind === 'practice' ? '#2FA36B' : 'var(--navy)'};color:${q.kind === 'revival' ? '#4A3000' : '#fff'}">${kinds.length > 1 ? KIND_LABEL[q.kind] + ' ' : ''}${q.no}</span>
+        <span style="flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.35;opacity:${q.used && !isNext ? '.55' : '1'};overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${esc(q.text_ja)}</span>
+        <span style="flex:0 0 auto;font-size:11px;font-weight:800;color:${isNext ? 'var(--red)' : 'var(--sub)'}">${isCur ? '出題中' : isNext ? '次' : q.used ? '出題済' : ''}</span>
+      </button>`;
+    }).join('') || '<div style="color:var(--sub);font-weight:700;margin:auto">問題がありません</div>';
+  const ls = m.querySelector('#pickList');
+  if (ls.dataset.h !== list) { ls.innerHTML = list; ls.dataset.h = list; }
 }
 
 function renderActions() {
@@ -735,7 +825,11 @@ function renderActions() {
       ${b('revival_end', `復活戦を終了 → ${H.candidates}名 復活`, 'btn-gold rm-big', s.phase === 'revival_intro' ? 'disabled' : '')}`;
   } else if (s.phase === 'final') {
     html = `<div class="note" style="justify-content:center;color:var(--navy)">ゲーム終了！スクリーンに優勝者を表示中</div>
+      ${b('ranking', '全員の順位を表示', 'btn-navy rm-big')}
       <div class="rm-grid">${b('result', 'ラウンド結果を表示')}${b('revival_start', '敗者復活戦', 'btn-gold')}</div>`;
+  } else if (s.phase === 'ranking') {
+    html = `<div class="note" style="justify-content:center;color:var(--navy)">スクリーンに全員の順位を表示中</div>
+      <div class="rm-grid">${b('final', '優勝者の画面に戻る')}${b('result', 'ラウンド結果を表示')}</div>`;
   } else {
     html = `<div class="rm-grid">
         ${s.phase === 'reveal' ? b('result', 'ラウンド結果') : b('final', '最終結果へ')}
@@ -761,7 +855,7 @@ function onAct(a) {
   if (a === 'practice_end' && !confirm('練習を終わって、本番の受付画面に戻りますか？')) return;
   if (a === 'revival_start' && !confirm('脱落者全員で敗者復活戦を始めますか？')) return;
   if (a === 'revival_end' && !confirm(`復活戦を終了して、${H.candidates}名を本戦に復活させますか？`)) return;
-  if (a === 'final' && !confirm('最終結果（優勝者発表）に進みますか？')) return;
+  if (a === 'final' && s.phase !== 'ranking' && !confirm('最終結果（優勝者発表）に進みますか？')) return;
   if (a === 'reveal' && s.deadline != null && remainingMs(s) > 0 && !confirm('まだ時間が残っています。締め切って正解発表しますか？')) return;
   act(a);
 }

@@ -1,5 +1,5 @@
 // 問題管理ページ（司会者 PIN 必須）
-import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261210d';
+import { rpc, esc, toast, PIN_KEY, tierList } from './common.js?v=20261211a';
 
 const app = document.getElementById('app');
 let pin = sessionStorage.getItem(PIN_KEY);

@@ -141,6 +141,11 @@ create or replace function public._next_question(st jsonb) returns public.questi
 language plpgsql stable security definer set search_path = public as $$
 declare q questions;
 begin
+  -- 司会者が「次の問題」を選んでいれば、それを優先（出題済みでも出せる）
+  if coalesce(st->>'next_id','') <> '' then
+    select * into q from questions where id::text = st->>'next_id';
+    if q.id is not null then return q; end if;
+  end if;
   if st->>'mode' = 'practice' then
     select * into q from questions where kind = 'practice' and not ((st->'used') ? id::text) order by ord limit 1;
   elsif st->>'mode' = 'revival' then
@@ -153,6 +158,19 @@ begin
   end if;
   return q;
 end $$;
+
+-- 全員の順位（1位〜最下位）。生き残り＝1位、脱落者は脱落時の順位、途中参加は最後
+create or replace function public._ranking() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('r', r, 'n', name, 'l', l) order by k, r nulls last, joined_at), '[]'::jsonb)
+  from (
+    select name, joined_at,
+           case when status = 'alive' then 1 else rank_lo end as r,
+           case when status = 'alive' then 0 when rank_lo is not null then 1 else 2 end as k,
+           case when status <> 'alive' and rank_lo is null then coalesce(out_label, '') else '' end as l
+    from players
+  ) t
+$$;
 
 -- ---------- 参加者用（だれでも呼べる） ----------
 create or replace function public.server_now() returns bigint
@@ -190,7 +208,8 @@ begin
     'counts', _counts(sq, _group(st)),
     'alive', (select count(*) from players where status = 'alive'),
     'candidates', (select count(*) from players where status = 'candidate'),
-    'total', (select count(*) from players));
+    'total', (select count(*) from players),
+    'ranking', case when st->>'phase' = 'ranking' then _ranking() else null end);
 end $$;
 
 create or replace function public.submit_answer(p_id uuid, p_token uuid, p_choice text) returns jsonb
@@ -244,7 +263,8 @@ begin
     'recent', coalesce((select jsonb_agg(name) from (select name from players order by joined_at desc limit 12) t), '[]'::jsonb),
     'winners', case when st->>'phase' = 'final'
                  then coalesce((select jsonb_agg(name order by joined_at) from players where status = 'alive'), '[]'::jsonb)
-                 else '[]'::jsonb end);
+                 else '[]'::jsonb end,
+    'ranking', case when st->>'phase' = 'ranking' then _ranking() else null end);
 end $$;
 
 -- ---------- 司会者用（PIN 必須） ----------
@@ -297,7 +317,8 @@ begin
     if not (st->>'phase' = 'lobby' or st->>'mode' = 'practice') or st->>'phase' = 'question' then
       return jsonb_build_object('ok',false,'error','bad_phase');
     end if;
-    st := st || jsonb_build_object('mode','practice', 'pno', coalesce((st->>'pno')::int, 0));
+    st := st || jsonb_build_object('mode','practice', 'pno', coalesce((st->>'pno')::int, 0),
+                                   'next_id', case when st->>'mode' = 'practice' then st->>'next_id' else null end);
     grp := 'alive';
     p_action := 'start_question';
   end if;
@@ -321,7 +342,8 @@ begin
         'paused_left', case when coalesce((p_arg->>'paused')::boolean, false) then t * 1000 else null end,
         'wait_start', coalesce((p_arg->>'paused')::boolean, false),
         'answer', null, 'explanation', null, 'last', null, 'next_time', t, 'img_big', false,
-        'used', (st->'used') || to_jsonb(q.id::text));
+        'next_id', null,
+        'used', case when (st->'used') ? q.id::text then st->'used' else (st->'used') || to_jsonb(q.id::text) end);
       if st->>'mode' = 'revival' then
         st := st || jsonb_build_object('rno', (st->>'rno')::int + 1);
       elsif st->>'mode' = 'practice' then
@@ -418,10 +440,10 @@ begin
   elsif p_action = 'practice_end' then
     -- 練習を終えて受付（QR）画面へ。本戦は第1問から
     if st->>'mode' <> 'practice' or st->>'phase' = 'question' then return jsonb_build_object('ok',false,'error','bad_phase'); end if;
-    st := st || jsonb_build_object('mode','main','phase','lobby','last',null,'img_big',false);
+    st := st || jsonb_build_object('mode','main','phase','lobby','last',null,'img_big',false,'next_id',null);
 
   elsif p_action = 'result' then
-    if st->>'mode' = 'main' and st->>'phase' in ('reveal','final') then
+    if st->>'mode' = 'main' and st->>'phase' in ('reveal','final','ranking') then
       st := st || jsonb_build_object('phase','result');
     end if;
 
@@ -430,7 +452,7 @@ begin
     update players set status = 'candidate' where status = 'out';
     get diagnostics n = row_count;
     if n = 0 then return jsonb_build_object('ok',false,'error','no_losers'); end if;
-    st := st || jsonb_build_object('mode','revival','phase','revival_intro','rno',0,'rev_start',n,'last',null);
+    st := st || jsonb_build_object('mode','revival','phase','revival_intro','rno',0,'rev_start',n,'last',null,'next_id',null);
 
   elsif p_action = 'revival_end' then
     if st->>'mode' <> 'revival' or st->>'phase' = 'question' then return jsonb_build_object('ok',false,'error','bad_phase'); end if;
@@ -439,12 +461,28 @@ begin
     update players set status = 'out' where status = 'candidate';
     select count(*) into v_after from players where status = 'alive';
     st := jsonb_set(st, '{history}', (st->'history') || jsonb_build_object('label','復活','n',v_after));
-    st := st || jsonb_build_object('mode','main','phase','result','last',null);
+    st := st || jsonb_build_object('mode','main','phase','result','last',null,'next_id',null);
     ov := ov || jsonb_build_object('type','revived','n',n);
 
   elsif p_action = 'final' then
     if st->>'phase' <> 'question' then st := st || jsonb_build_object('phase','final','mode','main'); end if;
     update players set status = 'out' where status = 'candidate';
+
+  elsif p_action = 'set_next' then
+    -- 次に出す問題を司会者が選ぶ（id が空なら順番どおりに戻す）
+    if coalesce(p_arg->>'id','') = '' then
+      st := st || jsonb_build_object('next_id', null);
+    else
+      if not exists (select 1 from questions where id::text = p_arg->>'id') then
+        return jsonb_build_object('ok',false,'error','no_question');
+      end if;
+      st := st || jsonb_build_object('next_id', p_arg->>'id');
+    end if;
+
+  elsif p_action = 'ranking' then
+    -- 最終結果のあとに、1位から最下位までの順位一覧をスクリーンに出す
+    if st->>'phase' not in ('final','ranking') then return jsonb_build_object('ok',false,'error','bad_phase'); end if;
+    st := st || jsonb_build_object('phase','ranking');
 
   elsif p_action = 'lobby' then
     if st->>'phase' <> 'question' then st := st || jsonb_build_object('phase','lobby'); end if;
@@ -556,6 +594,7 @@ insert into public.secrets(id, pin) values (1, '1225') on conflict (id) do nothi
 revoke all on function public._check_pin(text) from public, anon, authenticated;
 revoke all on function public._counts(int, text) from public, anon, authenticated;
 revoke all on function public._next_question(jsonb) from public, anon, authenticated;
+revoke all on function public._ranking() from public, anon, authenticated;
 grant select on public.game to anon, authenticated;
 grant usage on schema public to anon, authenticated;
 grant execute on function public.server_now(), public.join_game(text), public.poll(uuid, uuid),

@@ -2,7 +2,7 @@
 import {
   rpc, syncClock, remainingMs, loop, onGameChange, esc, oMark, xMark, mark,
   playOverlays, PIN_KEY, toast, fillImages, tierList,
-} from './common.js?v=20261210d';
+} from './common.js?v=20261211a';
 
 const stage = document.getElementById('stage');
 const LOGO = (h = 48) => `<img src="assets/logo.png" alt="KS情報システム株式会社" style="height:${h}px;display:block">`;
@@ -64,13 +64,13 @@ function topBar(badges) {
 
 function render() {
   if (!st) return;
-  const k = [st.phase, st.mode, st.seq, st.answer, st.a_img, st.q && st.q.img, !!st.img_big, (st.history || []).length, (D.winners || []).length, st.qno, st.rno].join('|');
+  const k = [st.phase, st.mode, st.seq, st.answer, st.a_img, st.q && st.q.img, !!st.img_big, (st.history || []).length, (D.winners || []).length, (D.ranking || []).map((x) => x.r + x.n).join(','), st.qno, st.rno].join('|');
   if (k !== key) {
     key = k;
     stage.classList.toggle('gold', st.mode === 'revival' && st.phase !== 'final');
     const big = bigImageId();
-    const fn = big ? bigImage : ({ lobby, question, reveal, result, revival_intro: revivalIntro, final }[st.phase] || lobby);
-    stage.innerHTML = deco() + fn() + (st.phase === 'lobby' || st.phase === 'final' || big ? '' : cornerQR());
+    const fn = big ? bigImage : ({ lobby, question, reveal, result, revival_intro: revivalIntro, final, ranking }[st.phase] || lobby);
+    stage.innerHTML = deco() + fn() + (st.phase === 'lobby' || st.phase === 'final' || st.phase === 'ranking' || big ? '' : cornerQR());
     drawQR('qr', 345);
     drawQR('qrc', 70);
     loadImages();
@@ -387,6 +387,34 @@ function final() {
       ${names}
       <div style="font-size:24px;font-weight:800;color:var(--sub);flex-shrink:0">おめでとうございます！</div>
     </div></div>`;
+}
+
+// ---------- 全員の順位（1位〜最下位） ----------
+function ranking() {
+  const list = D.ranking || [];
+  const n = list.length;
+  const cols = n <= 12 ? 2 : n <= 30 ? 3 : n <= 60 ? 4 : n <= 100 ? 5 : 6;
+  const rows = Math.max(1, Math.ceil(n / cols));
+  const H = 516; // 一覧に使える高さ
+  const rh = Math.min(52, Math.floor(H / rows));
+  const fs = Math.max(11, Math.min(26, Math.floor(rh * 0.5)));
+  const bw = Math.round(fs * 3.1);
+  const cell = (x) => {
+    const top = x.r === 1;
+    const rank = x.r ? `${x.r}位` : '—';
+    return `<div style="display:flex;align-items:center;gap:${Math.round(fs * 0.45)}px;height:${rh - 4}px;padding:0 ${Math.round(fs * 0.5)}px;border-radius:${Math.round(rh / 2)}px;background:${top ? 'var(--gold-bg)' : '#fff'};min-width:0">
+      <span style="flex:0 0 ${bw}px;text-align:center;font-weight:800;font-size:${Math.round(fs * 0.82)}px;line-height:1;padding:${Math.round(fs * 0.22)}px 0;border-radius:999px;background:${top ? 'var(--gold)' : x.r ? 'var(--navy)' : 'var(--bg-2)'};color:${top ? '#4A3000' : x.r ? '#fff' : 'var(--sub)'}">${rank}</span>
+      <span style="font-size:${fs}px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${esc(x.n)}</span>
+      ${x.l ? `<span style="flex-shrink:0;font-size:${Math.round(fs * 0.62)}px;font-weight:700;color:var(--sub)">${esc(x.l)}</span>` : ''}
+    </div>`;
+  };
+  return `${topBar(`<span class="pill pill-navy" style="font-size:22px;padding:10px 24px">全員の順位</span>
+      <span class="pill pill-white" style="font-size:20px;padding:10px 22px">参加 ${n}名</span>`)}
+    <div style="position:absolute;left:40px;right:40px;top:122px;height:${(n ? Math.min(H, rows * rh) : 160) + 24}px;background:rgba(255,255,255,.55);border-radius:32px;padding:12px 16px;box-sizing:border-box">
+      ${n ? `<div style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(${rows},${rh}px);grid-template-columns:repeat(${cols},minmax(0,1fr));column-gap:14px;align-items:center">${list.map(cell).join('')}</div>`
+          : '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:var(--sub)">参加者がいません</div>'}
+    </div>
+    <div style="position:absolute;left:0;right:0;bottom:16px;text-align:center;font-size:20px;font-weight:800;color:var(--sub)">みなさん、ご参加ありがとうございました！</div>`;
 }
 
 // ---------- 動的な数字 ----------

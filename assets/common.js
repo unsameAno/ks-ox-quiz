@@ -128,6 +128,7 @@ export function phaseLabel(st) {
     case 'result': return 'ラウンド結果';
     case 'revival_intro': return '敗者復活戦 準備';
     case 'final': return '最終結果';
+    case 'ranking': return '全員の順位';
     default: return st.phase;
   }
 }
