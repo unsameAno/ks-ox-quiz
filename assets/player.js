@@ -757,7 +757,7 @@ function openPicker() {
   m.style.alignItems = 'stretch';
   m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="pickT" style="max-width:520px;align-items:stretch;max-height:100%;overflow:hidden">
       <div class="row"><h2 id="pickT" style="margin:0;font-size:20px">次に出す問題を選ぶ</h2><span class="grow"></span><button type="button" class="btn btn-soft" data-close style="padding:8px 16px;font-size:14px">閉じる</button></div>
-      <div style="font-size:12px;font-weight:700;color:var(--sub)">選んだ問題が次の出題になります。そのあとは残りの問題を順番どおりに出します。</div>
+      <div style="font-size:12px;font-weight:700;color:var(--sub)">選んだ問題が次の出題になります。そのあとは選んだ問題の次の番号から順番どおりに出します（飛ばした問題には戻りません）。</div>
       <div id="pickList" style="display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:120px"></div>
     </div>`;
   document.body.appendChild(m);

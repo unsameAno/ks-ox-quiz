@@ -146,15 +146,20 @@ begin
     select * into q from questions where id::text = st->>'next_id';
     if q.id is not null then return q; end if;
   end if;
+  -- 順番どおりのときは、最後に出した問題（cursor）より後ろの未出題から出す。
+  -- 司会者が 4番 を選んで出したら、次は 5番 から（飛ばした 1〜3番 には戻らない）
   if st->>'mode' = 'practice' then
-    select * into q from questions where kind = 'practice' and not ((st->'used') ? id::text) order by ord limit 1;
+    select * into q from questions where kind = 'practice' and not ((st->'used') ? id::text)
+      and (st->'cursor'->>'practice' is null or ord > (st->'cursor'->>'practice')::bigint) order by ord limit 1;
   elsif st->>'mode' = 'revival' then
-    select * into q from questions where kind = 'revival' and not ((st->'used') ? id::text) order by ord limit 1;
+    select * into q from questions where kind = 'revival' and not ((st->'used') ? id::text)
+      and (st->'cursor'->>'revival' is null or ord > (st->'cursor'->>'revival')::bigint) order by ord limit 1;
     if q.id is null then
       select * into q from questions where kind = 'main' and not ((st->'used') ? id::text) order by ord desc limit 1;
     end if;
   else
-    select * into q from questions where kind = 'main' and not ((st->'used') ? id::text) order by ord limit 1;
+    select * into q from questions where kind = 'main' and not ((st->'used') ? id::text)
+      and (st->'cursor'->>'main' is null or ord > (st->'cursor'->>'main')::bigint) order by ord limit 1;
   end if;
   return q;
 end $$;
@@ -344,6 +349,11 @@ begin
         'answer', null, 'explanation', null, 'last', null, 'next_time', t, 'img_big', false,
         'next_id', null,
         'used', case when (st->'used') ? q.id::text then st->'used' else (st->'used') || to_jsonb(q.id::text) end);
+      -- いま出した問題の位置を覚える（次はこの問題の後ろから順番どおり）
+      if q.kind = coalesce(st->>'mode','main') then
+        st := st || jsonb_build_object('cursor',
+          coalesce(st->'cursor','{}'::jsonb) || jsonb_build_object(q.kind, q.ord));
+      end if;
       if st->>'mode' = 'revival' then
         st := st || jsonb_build_object('rno', (st->>'rno')::int + 1);
       elsif st->>'mode' = 'practice' then
